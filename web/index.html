@@ -483,6 +483,18 @@ function project(lat, lon) {
   return [C + dx * s, C - dy * s];
 }
 
+// Top-down airliner silhouette, nose up (right half; mirrored below)
+var PLANE_HALF = [[0,-1],[0.07,-0.93],[0.1,-0.75],[0.1,-0.3],[0.92,0.1],[0.94,0.24],[0.1,0.06],
+                  [0.08,0.6],[0.36,0.8],[0.36,0.92],[0.06,0.86],[0,0.96]];
+var PLANE = PLANE_HALF.concat(PLANE_HALF.slice(1, -1).reverse().map(function (q) { return [-q[0], q[1]]; }));
+function drawPlane(size, col) {
+  ctx.beginPath();
+  PLANE.forEach(function (q, i) { if (i) ctx.lineTo(q[0] * size, q[1] * size); else ctx.moveTo(q[0] * size, q[1] * size); });
+  ctx.closePath();
+  ctx.fillStyle = col; ctx.fill();
+  ctx.lineWidth = 2.5; ctx.strokeStyle = "rgba(7,9,12,.85)"; ctx.stroke();
+}
+
 function drawRadar() {
   var now = Date.now();
   ctx.clearRect(0, 0, CW, CW);
@@ -533,8 +545,7 @@ function drawRadar() {
     var col = isSel ? "#ffb000" : altColor(a);
     ctx.save(); ctx.translate(p[0], p[1]); ctx.rotate((a.track || 0) * D2R);
     var s = isSel ? 1.6 : 1;
-    ctx.fillStyle = col;
-    ctx.beginPath(); ctx.moveTo(0, -19 * s); ctx.lineTo(12 * s, 14 * s); ctx.lineTo(0, 7 * s); ctx.lineTo(-12 * s, 14 * s); ctx.closePath(); ctx.fill();
+    drawPlane(30 * s, col);
     ctx.restore();
     if (isSel) { ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(p[0], p[1], 34, 0, Math.PI * 2); ctx.stroke(); }
     var clear = labelled.every(function (q) { return Math.abs(q[0] - p[0]) > 150 || Math.abs(q[1] - p[1]) > 42; });
