@@ -1,0 +1,44 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'uk.edi.flightboard'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'uk.edi.flightboard'
+        minSdk 22          // Fire TV Stick (all gens), Android TV 5.1+
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+
+    // The TV web app lives in /web and is shared with the Samsung build
+    sourceSets {
+        main.assets.srcDirs += ['../../web']
+    }
+
+    // Fixed key for personal sideloading, so new builds install over old ones.
+    // Keep the repo private (or move these to GitHub secrets) if you share it.
+    signingConfigs {
+        sideload {
+            storeFile file('sideload.keystore')
+            storePassword 'flightboard'
+            keyAlias 'edi'
+            keyPassword 'flightboard'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.sideload
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
