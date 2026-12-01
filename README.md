@@ -6,7 +6,9 @@ Live flights around Edinburgh on your TV. A big "nearest aircraft" card shows ca
 
 **Remote:** ◀ ▶ previous/next flight · ▲ ▼ zoom the radius (5–40 nm) · **OK** settings (location, radius, max altitude, ground traffic) · **Back** close/exit
 
-Locations built in: Edinburgh Airport, City Centre, Corstorphine (EH12), South Queensferry. To add your own, edit `PRESETS` near the top of `web/index.html`.
+**Settings → Airport:** 36 UK airports (press OK for the full list). Each shows its main runway on the radar and tags ARRIVING/DEPARTED for that airport. Edinburgh also has *Watch from* spots: City Centre, Corstorphine (EH12) and South Queensferry. Add more in `AIRPORTS` / `SPOTS` near the top of `web/index.html`.
+
+**Squawk 7700 alerts:** every 15 s the app checks for any aircraft in UK airspace squawking 7700 (general emergency). When one appears, the screen goes red, the radar re-centres on that aircraft and it stays locked on until the squawk clears. Press **Back** to dismiss it. Settings → *7700 alerts*: Whole UK / Nearby only / Off.
 
 ```
 web/index.html          ← the whole app (shared by every platform)
