@@ -46,13 +46,20 @@ public class MainActivity extends Activity {
         web.setBackgroundColor(Color.parseColor("#07090c"));
         web.setFocusable(true);
         web.setFocusableInTouchMode(true);
+        web.setInitialScale(0);
+        web.setVerticalScrollBarEnabled(false);
+        web.setHorizontalScrollBarEnabled(false);
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);          // localStorage for settings
         s.setMediaPlaybackRequiresUserGesture(false);
-        s.setLoadWithOverviewMode(true);
-        s.setUseWideViewPort(true);
+        // Let the page see the screen's real size and scale itself (no WebView zoom tricks)
+        s.setLoadWithOverviewMode(false);
+        s.setUseWideViewPort(false);
+        s.setSupportZoom(false);
+        s.setBuiltInZoomControls(false);
+        s.setTextZoom(100);                    // ignore system font-size setting
 
         web.setWebViewClient(new WebViewClient());
         web.setWebChromeClient(new WebChromeClient());

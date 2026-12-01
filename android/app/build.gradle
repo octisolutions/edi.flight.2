@@ -10,8 +10,9 @@ android {
         applicationId 'uk.edi.flightboard'
         minSdk 22          // Fire TV Stick (all gens), Android TV 5.1+
         targetSdk 34
-        versionCode 1
-        versionName '1.0'
+        // Each GitHub build gets a higher version so the Fire TV treats it as an update
+        versionCode Integer.parseInt(System.getenv('GITHUB_RUN_NUMBER') ?: '1') + 1
+        versionName "1.${System.getenv('GITHUB_RUN_NUMBER') ?: '0'}"
     }
 
     // The TV web app lives in /web and is shared with the Samsung build

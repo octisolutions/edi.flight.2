@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=1920, height=1080, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>EDI FlightBoard</title>
 <style>
   :root {
@@ -577,9 +577,11 @@ var shift = 0;
 function burnInShift() { shift = (shift + 1) % 4; fit(); }
 
 function fit() {
-  var s = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
-  var ox = (window.innerWidth - 1920 * s) / 2 + [0, 3, 3, 0][shift];
-  var oy = (window.innerHeight - 1080 * s) / 2 + [0, 0, 3, 3][shift];
+  var w = document.documentElement.clientWidth || window.innerWidth;
+  var h = document.documentElement.clientHeight || window.innerHeight;
+  var s = Math.min(w / 1920, h / 1080);
+  var ox = (w - 1920 * s) / 2 + [0, 3, 3, 0][shift] * s;
+  var oy = (h - 1080 * s) / 2 + [0, 0, 3, 3][shift] * s;
   $("stage").style.transform = "translate(" + ox + "px," + oy + "px) scale(" + s + ")";
 }
 
@@ -654,6 +656,7 @@ try { tizen.tvinputdevice.registerKey("ColorF0Red"); } catch (e) {}
    ============================================================ */
 window.addEventListener("resize", fit);
 fit(); render();
+setTimeout(fit, 300); setTimeout(fit, 1500);
 setInterval(tick, 500);
 setInterval(burnInShift, 120000);
 (function loop() { drawRadar(); setTimeout(function () { requestAnimationFrame(loop); }, 66); })();
