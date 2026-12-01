@@ -270,7 +270,10 @@ var PROVIDERS = [
   { name: "adsb.fi",        point: "https://opendata.adsb.fi/api/v2/lat/{lat}/lon/{lon}/dist/{r}", sqk: "https://opendata.adsb.fi/api/v2/sqk/7700", restUntil: 0, fails: 0 }
 ];
 var provIdx = 0, lastOkAt = 0, lastError = "", fetchStartedAt = 0;
+function provByName(n) { for (var i = 0; i < PROVIDERS.length; i++) if (PROVIDERS[i].name === n) return i; return -1; }
 function pickProvider(skip) {
+  var pinned = provByName(settings.source);
+  if (pinned >= 0) return pinned;                       // user chose a source in Settings
   var now = Date.now();
   for (var k = 0; k < PROVIDERS.length; k++) {
     var i = (provIdx + k + (skip || 0)) % PROVIDERS.length;
@@ -289,7 +292,10 @@ function providerFailed(i, err) {
   lastError = p.name + ": " + msg.replace(/^Error: /, "");
   provIdx = (i + 1) % PROVIDERS.length;
 }
-function providerOk(i) { PROVIDERS[i].fails = 0; provIdx = i; lastError = ""; }
+function providerOk(i) {
+  PROVIDERS[i].fails = 0; provIdx = i; lastError = "";
+  if (settings.lastGood !== PROVIDERS[i].name) { settings.lastGood = PROVIDERS[i].name; saveSettings(); }   // start here next time
+}
 var ROUTE_URL = "https://api.adsbdb.com/v0/callsign/";
 // Only needed for Samsung/Tizen or a plain web browser (adsb.lol sends no CORS headers).
 // Deploy proxy/cloudflare-worker.js and paste its URL here, e.g. "https://edi-proxy.you.workers.dev/?url="
@@ -330,6 +336,7 @@ var logoSrc = {};   // IATA -> index of the source that works, or -1 for "use ba
    STATE
    ============================================================ */
 var settings = loadSettings();
+if (provByName(settings.lastGood) >= 0) provIdx = provByName(settings.lastGood);
 var aircraft = [];          // all in range (for radar)
 var list = [];              // filtered, sorted (for board/featured)
 var routes = {};            // callsign -> route | null
@@ -341,7 +348,7 @@ var menuOpen = false, menuIdx = 0, menuMode = "main", pickIdx = 0;
 var emerg = null, emergMissing = 0, emergDismissed = {}, lastEmergPoll = 0, emergFetching = false;
 
 function loadSettings() {
-  var d = { airport: "EDI", spot: 0, radius: 15, altCap: 20000, ground: false, refresh: 2000, emerg: "uk" };
+  var d = { airport: "EDI", spot: 0, radius: 15, altCap: 20000, ground: false, refresh: 2000, emerg: "uk", source: "auto", lastGood: "" };
   try { var s = JSON.parse(localStorage.getItem("edi-fb") || "{}"); for (var k in s) d[k] = s[k]; } catch (e) {}
   if (typeof d.preset === "number") { d.airport = "EDI"; d.spot = d.preset; delete d.preset; }   // old versions
   return d;
@@ -489,7 +496,7 @@ function toAircraft(a) {
 function pollEmergency() {
   if (emergFetching || settings.emerg !== "uk") return;
   emergFetching = true;
-  var ei = pickProvider(1);   // use a different provider from the main feed when possible
+  var ei = pickProvider();     // the source that is working right now
   getJSON(PROVIDERS[ei].sqk).then(function (data) {
     emergFetching = false;
     var arr = ((data && (data.ac || data.aircraft)) || []).filter(function (a) {
@@ -606,7 +613,7 @@ function render() {
       Math.round(d) + " nm " + compass(bearing(h.lat, h.lon, emerg.lat, emerg.lon)) + " of " + h.short + " · Back to return";
   } else {
     $("subtitle").textContent = fetchOk
-      ? "Live air traffic · " + settings.radius + " nm around " + home().name
+      ? "Live air traffic · " + settings.radius + " nm around " + home().name + " · via " + PROVIDERS[provIdx].name
       : "Can't reach flight data" + (lastError ? " (" + lastError + ")" : "") + " · retrying…";
   }
   renderFeatured();
@@ -823,8 +830,13 @@ function tick() {
   if (fetching && now - fetchStartedAt > 15000) fetching = false;          // watchdog: never stay stuck
   if (fetchOk && lastOkAt && now - lastOkAt > 20000) { fetchOk = false; render(); }
   if (emergFetching && now - lastEmergPoll > 15000) emergFetching = false;
-  if (now - lastFetchAt >= settings.refresh + backoffMs) { lastFetchAt = now; fetchAircraft(); }
-  if (now - lastEmergPoll >= (emerg ? 10000 : EMERG_POLL_MS)) { lastEmergPoll = now; pollEmergency(); }
+  // One request per update slot: when the squawk-7700 check is due it takes the slot,
+  // so we never exceed ~1 request/second to a source (adsb.fi's public limit)
+  if (now - lastFetchAt >= settings.refresh + backoffMs && !fetching && !emergFetching) {
+    lastFetchAt = now;
+    if (settings.emerg === "uk" && lastOkAt && now - lastEmergPoll >= (emerg ? 10000 : EMERG_POLL_MS)) { lastEmergPoll = now; pollEmergency(); }
+    else fetchAircraft();
+  }
 }
 
 var shift = 0;
@@ -873,6 +885,12 @@ var MENU = [
     change: function (n) { var i = RADII.indexOf(settings.radius); settings.radius = RADII[(i + n + RADII.length) % RADII.length]; } },
   { label: "Max altitude", val: function () { return settings.altCap > 50000 ? "Show all" : fmt(settings.altCap) + " ft"; },
     change: function (n) { var i = ALT_CAPS.indexOf(settings.altCap); settings.altCap = ALT_CAPS[(i + n + ALT_CAPS.length) % ALT_CAPS.length]; } },
+  { label: "Data source", val: function () { return settings.source === "auto" ? "Auto (" + PROVIDERS[provIdx].name + ")" : settings.source; },
+    change: function (n) {
+      var o = ["auto"].concat(PROVIDERS.map(function (p) { return p.name; })), i = o.indexOf(settings.source); if (i < 0) i = 0;
+      settings.source = o[(i + n + o.length) % o.length];
+      var pi = provByName(settings.source); if (pi >= 0) { provIdx = pi; PROVIDERS[pi].restUntil = 0; }
+    } },
   { label: "Update every", val: function () { return settings.refresh / 1000 + " sec"; },
     change: function (n) { var i = REFRESH_OPTIONS.indexOf(settings.refresh); if (i < 0) i = 1; settings.refresh = REFRESH_OPTIONS[(i + n + REFRESH_OPTIONS.length) % REFRESH_OPTIONS.length]; } },
   { label: "Ground traffic", val: function () { return settings.ground ? "Show" : "Hide"; },
