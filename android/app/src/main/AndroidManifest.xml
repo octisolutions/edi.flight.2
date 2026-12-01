@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
 
     <!-- TV: no touchscreen needed, leanback optional so it also runs on phones/tablets -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />

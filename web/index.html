@@ -120,6 +120,19 @@
   .m-row.focus { border-color: var(--amber); background: rgba(255,176,0,.08); }
   .m-hint { font-size: 22px; color: var(--muted); margin-top: 22px; }
 
+  /* ---------- Airline logos ---------- */
+  .f-id { display: flex; align-items: center; }
+  .f-id .logo { margin-right: 26px; border-radius: 22px; }
+  .logo { position: relative; display: inline-block; vertical-align: middle; flex: none; background: #fff;
+          border-radius: 8px; overflow: hidden; margin-right: 12px; }
+  .logo.blank { background: transparent; }
+  .logo img { position: absolute; left: 8%; top: 8%; width: 84%; height: 84%; object-fit: contain; opacity: 0; }
+  .logo img.ok { opacity: 1; }
+  .logo.has .badgeTxt { display: none; }
+  .logo .badgeTxt { position: absolute; left: 0; top: 0; right: 0; bottom: 0; display: flex;
+          align-items: center; justify-content: center; color: #fff; font-family: var(--mono); font-weight: 700; }
+  td.al .logo { margin-top: -4px; }
+
   /* ---------- Emergency (squawk 7700) ---------- */
   .badge { white-space: nowrap; }
   .badge.em { color: #fff; background: #d62a20; border-color: #ff3b30; animation: pulse 1s infinite; }
@@ -245,15 +258,38 @@ var SPOTS = {
 };
 
 // Squawk 7700 (general emergency) — watched UK-wide
-var EMERG_FEEDS = ["https://api.adsb.lol/v2/sqk/7700", "https://api.airplanes.live/v2/squawk/7700"];
 var EMERG_POLL_MS = 15000, EMERG_RADIUS = 25;
 var UK_BOX = { s: 49.0, n: 61.5, w: -11.0, e: 2.5 };
 var RADII = [5, 10, 15, 25, 40];
 var ALT_CAPS = [10000, 20000, 45000, 99999];
-var FEEDS = [
-  "https://api.adsb.lol/v2/point/{lat}/{lon}/{r}",
-  "https://api.airplanes.live/v2/point/{lat}/{lon}/{r}"
+// Free live-data providers (all ADSBexchange-v2 compatible). One is used per refresh; the app rotates
+// to the next if one fails, and rests a provider for a while if it rate-limits us.
+var PROVIDERS = [
+  { name: "adsb.lol",       point: "https://api.adsb.lol/v2/point/{lat}/{lon}/{r}",              sqk: "https://api.adsb.lol/v2/sqk/7700",        restUntil: 0, fails: 0 },
+  { name: "airplanes.live", point: "https://api.airplanes.live/v2/point/{lat}/{lon}/{r}",        sqk: "https://api.airplanes.live/v2/squawk/7700", restUntil: 0, fails: 0 },
+  { name: "adsb.fi",        point: "https://opendata.adsb.fi/api/v2/lat/{lat}/lon/{lon}/dist/{r}", sqk: "https://opendata.adsb.fi/api/v2/sqk/7700", restUntil: 0, fails: 0 }
 ];
+var provIdx = 0, lastOkAt = 0, lastError = "", fetchStartedAt = 0;
+function pickProvider(skip) {
+  var now = Date.now();
+  for (var k = 0; k < PROVIDERS.length; k++) {
+    var i = (provIdx + k + (skip || 0)) % PROVIDERS.length;
+    if (PROVIDERS[i].restUntil <= now) return i;
+  }
+  // everyone is resting: use whoever wakes up first
+  var best = 0;
+  PROVIDERS.forEach(function (p, i) { if (p.restUntil < PROVIDERS[best].restUntil) best = i; });
+  return best;
+}
+function providerFailed(i, err) {
+  var p = PROVIDERS[i], msg = String(err && err.message || err);
+  p.fails++;
+  // rate limited / blocked: rest it 2 min; other errors: rest briefly, longer if it keeps failing
+  p.restUntil = Date.now() + (/HTTP (429|403|503)/.test(msg) ? 120000 : Math.min(60000, 5000 * p.fails));
+  lastError = p.name + ": " + msg.replace(/^Error: /, "");
+  provIdx = (i + 1) % PROVIDERS.length;
+}
+function providerOk(i) { PROVIDERS[i].fails = 0; provIdx = i; lastError = ""; }
 var ROUTE_URL = "https://api.adsbdb.com/v0/callsign/";
 // Only needed for Samsung/Tizen or a plain web browser (adsb.lol sends no CORS headers).
 // Deploy proxy/cloudflare-worker.js and paste its URL here, e.g. "https://edi-proxy.you.workers.dev/?url="
@@ -272,6 +308,23 @@ var AIRLINES = {
   ETD:"Etihad", FDX:"FedEx", UPS:"UPS", DHK:"DHL", BCS:"DHL", RRR:"Royal Air Force", SCO:"Scottish Ambulance",
   GAMA:"", PLM:"Pegasus", JBU:"JetBlue", CFE:"BA CityFlyer", EFW:"BA Euroflyer", AUR:"Aurigny", BEE:"Flybe"
 };
+
+// Airline ICAO (callsign prefix) -> IATA code, used for logos when no route is known
+var IATA_OF = {
+  EZY:"U2", EJU:"EC", EZS:"DS", BAW:"BA", SHT:"BA", CFE:"BA", EFW:"BA", RYR:"FR", RUK:"RK", LOG:"LM", EXS:"LS",
+  TOM:"BY", KLM:"KL", EIN:"EI", EAI:"EI", DLH:"LH", AFR:"AF", UAE:"EK", QTR:"QR", UAL:"UA", DAL:"DL", AAL:"AA",
+  ACA:"AC", WJA:"WS", TRA:"HV", VLG:"VY", IBE:"IB", SAS:"SK", FIN:"AY", NOZ:"DY", NSZ:"D8", WZZ:"W6", WUK:"W9",
+  TAP:"TP", THY:"TK", ICE:"FI", SWR:"LX", BEL:"SN", AUA:"OS", VIR:"VS", ETD:"EY", FDX:"FX", UPS:"5X", JBU:"B6",
+  AUR:"GR", ITY:"AZ", AEE:"A3", EWG:"EW", PGT:"PC", SVA:"SV", ELY:"LY", CPA:"CX", SIA:"SQ", EVA:"BR", AIC:"AI",
+  LOT:"LO", CSA:"OK", BTI:"BT", ENT:"E4", SXS:"XQ", CXI:"CX", TVS:"QS", AEA:"UX", AFL:"SU", RAM:"AT", MSR:"MS"
+};
+// Logo sources, tried in order (by IATA code). If none load, a neat code badge is shown instead.
+var LOGO_SOURCES = [
+  "https://images.kiwi.com/airlines/64/{IATA}.png",
+  "https://pics.avs.io/128/128/{IATA}.png",
+  "https://content.airhex.com/content/logos/airlines_{IATA}_100_100_s.png"
+];
+var logoSrc = {};   // IATA -> index of the source that works, or -1 for "use badge"
 
 /* ============================================================
    STATE
@@ -319,13 +372,14 @@ function getJSON(url) {
   return new Promise(function (resolve, reject) {
     function done(status, text) {
       if (status === 404) return resolve(null);
+      if (status === 0) return reject(new Error(text ? "network (" + String(text).slice(0, 40) + ")" : "network"));
       if (status < 200 || status >= 300) return reject(new Error("HTTP " + status));
       try { resolve(JSON.parse(text)); } catch (e) { reject(e); }
     }
     if (window.NativeHttp && window.NativeHttp.get) {
       var id = ++nativeId; nativeCalls[id] = done;
       window.NativeHttp.get(url, id);
-      setTimeout(function () { if (nativeCalls[id]) { delete nativeCalls[id]; reject(new Error("timeout")); } }, 12000);
+      setTimeout(function () { if (nativeCalls[id]) { delete nativeCalls[id]; reject(new Error("timeout")); } }, 7000);
     } else {
       // Try direct first; if the browser blocks it (CORS) fall back to the proxy
       xhr(url, done, function () {
@@ -366,16 +420,11 @@ function fmt(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, 
    ============================================================ */
 function fetchAircraft() {
   if (fetching) return;
-  fetching = true;
-  var h = centre(), i = 0;
-  function tryFeed() {
-    var url = FEEDS[i].replace("{lat}", h.lat.toFixed(4)).replace("{lon}", h.lon.toFixed(4)).replace("{r}", radius());
-    return getJSON(url).catch(function (e) {
-      if (++i < FEEDS.length) return tryFeed();
-      throw e;
-    });
-  }
-  return tryFeed().then(function (data) {
+  fetching = true; fetchStartedAt = Date.now();
+  var h = centre(), pi = pickProvider();
+  var url = PROVIDERS[pi].point.replace("{lat}", h.lat.toFixed(4)).replace("{lon}", h.lon.toFixed(4)).replace("{r}", radius());
+  return getJSON(url).then(function (data) {
+    providerOk(pi); lastOkAt = Date.now();
     var arr = (data && (data.ac || data.aircraft)) || [];
     var now = Date.now();
     aircraft = [];
@@ -417,8 +466,12 @@ function fetchAircraft() {
     render();
   }).catch(function (e) {
     console.log("fetch failed", e);
-    fetchOk = false; fetching = false;
-    backoffMs = Math.min(30000, Math.max(2000, backoffMs * 2));   // 2s, 4s, 8s ... max 30s
+    providerFailed(pi, e);
+    fetching = false;
+    // Only call it an outage after ~20 s with no data; until then keep showing the last picture
+    fetchOk = Date.now() - lastOkAt < 20000;
+    var allResting = PROVIDERS.every(function (p) { return p.restUntil > Date.now(); });
+    backoffMs = allResting ? Math.min(15000, Math.max(2000, backoffMs * 2)) : 0;   // try the next provider straight away
     render();
   });
 }
@@ -436,11 +489,8 @@ function toAircraft(a) {
 function pollEmergency() {
   if (emergFetching || settings.emerg !== "uk") return;
   emergFetching = true;
-  var i = 0;
-  function tryFeed() {
-    return getJSON(EMERG_FEEDS[i]).catch(function (e) { if (++i < EMERG_FEEDS.length) return tryFeed(); throw e; });
-  }
-  tryFeed().then(function (data) {
+  var ei = pickProvider(1);   // use a different provider from the main feed when possible
+  getJSON(PROVIDERS[ei].sqk).then(function (data) {
     emergFetching = false;
     var arr = ((data && (data.ac || data.aircraft)) || []).filter(function (a) {
       return typeof a.lat === "number" && typeof a.lon === "number" && inUK(a) && a.squawk === "7700";
@@ -484,7 +534,8 @@ function lookupRoutes() {
         routes[a.cs] = fr && fr.origin && fr.destination ? {
           from: fr.origin.iata_code || fr.origin.icao_code, to: fr.destination.iata_code || fr.destination.icao_code,
           fromCity: fr.origin.municipality || fr.origin.name || "", toCity: fr.destination.municipality || fr.destination.name || "",
-          airline: fr.airline ? fr.airline.name : ""
+          airline: fr.airline ? fr.airline.name : "",
+          airlineIata: (fr.airline && fr.airline.iata) || (fr.callsign_iata ? String(fr.callsign_iata).slice(0, 2) : "")
         } : null;
       }).catch(function () { /* retry next cycle */ })
         .then(function () { delete routePending[a.cs]; render(); });
@@ -499,6 +550,46 @@ function airlineOf(a) {
   if (/^[A-Z]{3}\d/.test(a.cs) && AIRLINES[p]) return AIRLINES[p];
   return a.cs ? (a.reg && a.cs.replace("-", "") === a.reg.replace("-", "") ? "Private" : "—") : "Unknown";
 }
+
+function airlineIata(a) {
+  var r = routes[a.cs];
+  if (r && r.airlineIata && /^[A-Z0-9]{2}$/.test(r.airlineIata)) return r.airlineIata;
+  if (/^[A-Z]{3}\d/.test(a.cs)) return IATA_OF[a.cs.slice(0, 3)] || "";
+  return "";
+}
+function badgeColour(code) {
+  var h = 0; for (var i = 0; i < code.length; i++) h = (h * 31 + code.charCodeAt(i)) % 360;
+  return "hsl(" + h + ",55%,38%)";
+}
+// size: px of the square tile
+function logoHtml(a, size) {
+  var code = airlineIata(a);
+  if (!code) return '<span class="logo blank" style="width:' + size + 'px;height:' + size + 'px"></span>';
+  var idx = code in logoSrc ? logoSrc[code] : 0;
+  var badge = '<span class="badgeTxt" style="background:' + badgeColour(code) + ';font-size:' + Math.round(size * 0.38) + 'px">' + esc(code) + '</span>';
+  if (idx < 0) return '<span class="logo" style="width:' + size + 'px;height:' + size + 'px">' + badge + '</span>';
+  var known = code in logoSrc;   // already loaded once: show it straight away, no badge flash
+  return '<span class="logo' + (known ? " has" : "") + '" style="width:' + size + 'px;height:' + size + 'px">' + badge +
+    '<img' + (known ? ' class="ok"' : '') + ' src="' + LOGO_SOURCES[idx].replace("{IATA}", code) + '" data-code="' + code + '" data-i="' + idx + '" ' +
+    'onload="logoLoaded(this)" onerror="logoFailed(this)" alt=""></span>';
+}
+window.logoLoaded = function (img) {
+  if (img.naturalWidth < 8) return logoFailed(img);
+  logoSrc[img.getAttribute("data-code")] = +img.getAttribute("data-i");
+  img.className = "ok";
+  if (img.parentNode) img.parentNode.className = "logo has";
+};
+window.logoFailed = function (img) {
+  var code = img.getAttribute("data-code"), i = +img.getAttribute("data-i") + 1;
+  if (i < LOGO_SOURCES.length) {
+    logoSrc[code] = i;
+    img.setAttribute("data-i", i);
+    img.src = LOGO_SOURCES[i].replace("{IATA}", code);
+  } else {
+    logoSrc[code] = -1;
+    if (img.parentNode) { img.parentNode.className = "logo"; img.parentNode.removeChild(img); }
+  }
+};
 
 /* ============================================================
    RENDER
@@ -516,7 +607,7 @@ function render() {
   } else {
     $("subtitle").textContent = fetchOk
       ? "Live air traffic · " + settings.radius + " nm around " + home().name
-      : "Can't reach flight data · retrying…";
+      : "Can't reach flight data" + (lastError ? " (" + lastError + ")" : "") + " · retrying…";
   }
   renderFeatured();
   renderBoard();
@@ -560,12 +651,12 @@ function renderFeatured() {
   var vTxt = a.ground ? "On the ground" : Math.abs(a.vr) > 300 ? (a.vr > 0 ? "Climb " : "Descent ") + fmt(Math.abs(a.vr)) + " fpm" : "Level";
 
   el.innerHTML =
-    '<div class="f-top"><div>' +
+    '<div class="f-top"><div class="f-id">' + (airlineIata(a) ? logoHtml(a, 124) : "") + '<div>' +
       (isEm && emerg ? '<div class="f-label em">⚠ Emergency · following</div>'
                      : '<div class="f-label">Nearest aircraft · ' + (selIdx + 1) + ' of ' + list.length + '</div>') +
       '<div class="f-call' + (isEm ? " em" : "") + '">' + esc(a.cs || a.hex.toUpperCase()) + '</div>' +
       '<div class="f-airline">' + esc(airlineOf(a)) + '</div>' +
-    '</div>' + badge + '</div>' +
+    '</div></div>' + badge + '</div>' +
     route +
     '<div class="stats">' +
       stat("Altitude", a.ground ? "GND" : fmt(a.alt) + ' <span class="' + vClass + '">' + vSym + '</span>', vTxt) +
@@ -604,7 +695,7 @@ function renderBoard() {
     var idx = start + i;
     rows += '<tr class="' + (idx === selIdx ? "sel" : "") + (a.squawk === "7700" ? " em" : "") + '">' +
       '<td>' + esc(a.cs || a.hex.toUpperCase()) + '</td>' +
-      '<td class="al">' + esc(airlineOf(a)) + '</td>' +
+      '<td class="al">' + logoHtml(a, 34) + esc(airlineOf(a)) + '</td>' +
       '<td>' + (r ? esc(r.from) + "›" + esc(r.to) : '<span style="color:var(--faint)">' + (routePending[a.cs] ? "…" : "—") + '</span>') + '</td>' +
       '<td>' + esc(a.type || "—") + '</td>' +
       '<td class="r">' + (a.ground ? "GND" : fmt(a.alt)) + '</td>' +
@@ -729,6 +820,9 @@ function tick() {
     selIdx = (selIdx + 1) % list.length; selHex = list[selIdx].hex; lastCycle = now;
     renderFeatured(); renderBoard();
   }
+  if (fetching && now - fetchStartedAt > 15000) fetching = false;          // watchdog: never stay stuck
+  if (fetchOk && lastOkAt && now - lastOkAt > 20000) { fetchOk = false; render(); }
+  if (emergFetching && now - lastEmergPoll > 15000) emergFetching = false;
   if (now - lastFetchAt >= settings.refresh + backoffMs) { lastFetchAt = now; fetchAircraft(); }
   if (now - lastEmergPoll >= (emerg ? 10000 : EMERG_POLL_MS)) { lastEmergPoll = now; pollEmergency(); }
 }

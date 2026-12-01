@@ -22,8 +22,12 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import android.content.Context;
+import android.net.wifi.WifiManager;
 
 /**
  * Full-screen WebView that hosts the flight board (assets/index.html).
@@ -32,7 +36,10 @@ import java.util.concurrent.Executors;
 public class MainActivity extends Activity {
 
     private WebView web;
-    private final ExecutorService pool = Executors.newFixedThreadPool(3);
+    // Bounded: if the network is slow, new requests are refused instead of piling up behind old ones
+    private final ThreadPoolExecutor pool = new ThreadPoolExecutor(4, 4, 30, TimeUnit.SECONDS,
+            new LinkedBlockingQueue<Runnable>(6));
+    private WifiManager.WifiLock wifiLock;
     private final Handler main = new Handler(Looper.getMainLooper());
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
@@ -65,6 +72,14 @@ public class MainActivity extends Activity {
         web.setWebChromeClient(new WebChromeClient());
         web.addJavascriptInterface(new NativeHttp(), "NativeHttp");
 
+        try {
+            WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            if (wm != null) {
+                wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "EDIFlightBoard");
+                wifiLock.setReferenceCounted(false);
+            }
+        } catch (Exception ignored) { }
+
         setContentView(web);
         hideSystemUi();
         web.loadUrl("file:///android_asset/index.html");
@@ -96,10 +111,19 @@ public class MainActivity extends Activity {
     }
 
     @Override
-    protected void onPause() { super.onPause(); web.onPause(); }
+    protected void onPause() {
+        super.onPause();
+        web.onPause();
+        if (wifiLock != null && wifiLock.isHeld()) wifiLock.release();
+    }
 
     @Override
-    protected void onResume() { super.onResume(); web.onResume(); hideSystemUi(); }
+    protected void onResume() {
+        super.onResume();
+        web.onResume();
+        hideSystemUi();
+        try { if (wifiLock != null) wifiLock.acquire(); } catch (Exception ignored) { }
+    }
 
     @Override
     protected void onDestroy() {
@@ -116,14 +140,20 @@ public class MainActivity extends Activity {
                 deliver(id, 0, "");
                 return;
             }
-            pool.execute(new Runnable() { @Override public void run() {
+            final long queuedAt = System.currentTimeMillis();
+            try { pool.execute(new Runnable() { @Override public void run() {
+                if (System.currentTimeMillis() - queuedAt > 6000) {   // page has already given up on it
+                    deliver(id, 0, "stale");
+                    return;
+                }
                 int status = 0;
                 String body = "";
                 HttpURLConnection c = null;
                 try {
                     c = (HttpURLConnection) new URL(url).openConnection();
-                    c.setConnectTimeout(8000);
-                    c.setReadTimeout(10000);
+                    c.setConnectTimeout(4000);
+                    c.setReadTimeout(5000);
+                    c.setUseCaches(false);
                     c.setRequestProperty("User-Agent", "EDI-FlightBoard-TV/1.0");
                     c.setRequestProperty("Accept", "application/json");
                     status = c.getResponseCode();
@@ -139,11 +169,14 @@ public class MainActivity extends Activity {
                     }
                 } catch (Exception e) {
                     status = 0;
+                    body = e.getClass().getSimpleName();
                 } finally {
                     if (c != null) c.disconnect();
                 }
                 deliver(id, status, body);
-            }});
+            }}); } catch (RejectedExecutionException busy) {
+                deliver(id, 0, "busy");
+            }
         }
     }
 
