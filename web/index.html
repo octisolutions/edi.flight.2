@@ -201,7 +201,8 @@ var ROUTE_URL = "https://api.adsbdb.com/v0/callsign/";
 // Deploy proxy/cloudflare-worker.js and paste its URL here, e.g. "https://edi-proxy.you.workers.dev/?url="
 // The Fire TV / Android app ignores this: it fetches natively.
 var CORS_PROXY = "";
-var REFRESH_MS = 10000, CYCLE_MS = 9000, MANUAL_HOLD_MS = 30000;
+var REFRESH_OPTIONS = [1000, 2000, 5000, 10000], CYCLE_MS = 9000, MANUAL_HOLD_MS = 30000;
+var backoffMs = 0, fetching = false;   // slows down automatically if the server pushes back
 
 var AIRLINES = {
   EZY:"easyJet", EJU:"easyJet Europe", EZS:"easyJet Switzerland", BAW:"British Airways", SHT:"British Airways",
@@ -228,7 +229,7 @@ var fetchOk = true, lastFetchAt = 0;
 var menuOpen = false, menuIdx = 0;
 
 function loadSettings() {
-  var d = { preset: 0, radius: 15, altCap: 20000, ground: false };
+  var d = { preset: 0, radius: 15, altCap: 20000, ground: false, refresh: 2000 };
   try { var s = JSON.parse(localStorage.getItem("edi-fb") || "{}"); for (var k in s) d[k] = s[k]; } catch (e) {}
   return d;
 }
@@ -293,6 +294,8 @@ function fmt(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, 
    DATA
    ============================================================ */
 function fetchAircraft() {
+  if (fetching) return;
+  fetching = true;
   var h = home(), i = 0;
   function tryFeed() {
     var url = FEEDS[i].replace("{lat}", h.lat.toFixed(4)).replace("{lon}", h.lon.toFixed(4)).replace("{r}", settings.radius);
@@ -329,12 +332,14 @@ function fetchAircraft() {
     selIdx = idx >= 0 ? idx : 0;
     selHex = list.length ? list[selIdx].hex : null;
 
-    fetchOk = true; lastFetchAt = now;
+    fetchOk = true; fetching = false; backoffMs = 0;
     lookupRoutes();
     render();
   }).catch(function (e) {
     console.log("fetch failed", e);
-    fetchOk = false; render();
+    fetchOk = false; fetching = false;
+    backoffMs = Math.min(30000, Math.max(2000, backoffMs * 2));   // 2s, 4s, 8s ... max 30s
+    render();
   });
 }
 
@@ -432,6 +437,7 @@ function renderFeatured() {
   var p = $("prog");
   if (Date.now() >= manualUntil && list.length > 1) {
     p.style.animationDuration = CYCLE_MS + "ms";
+    p.style.animationDelay = -Math.min(CYCLE_MS, Date.now() - lastCycle) + "ms";
     p.className = "progress run";
   }
 }
@@ -570,7 +576,7 @@ function tick() {
     selIdx = (selIdx + 1) % list.length; selHex = list[selIdx].hex; lastCycle = now;
     renderFeatured(); renderBoard();
   }
-  if (now - lastFetchAt >= REFRESH_MS) { lastFetchAt = now; fetchAircraft(); }
+  if (now - lastFetchAt >= settings.refresh + backoffMs) { lastFetchAt = now; fetchAircraft(); }
 }
 
 var shift = 0;
@@ -612,6 +618,8 @@ var MENU = [
     change: function (n) { var i = RADII.indexOf(settings.radius); settings.radius = RADII[(i + n + RADII.length) % RADII.length]; } },
   { label: "Max altitude", val: function () { return settings.altCap > 50000 ? "Show all" : fmt(settings.altCap) + " ft"; },
     change: function (n) { var i = ALT_CAPS.indexOf(settings.altCap); settings.altCap = ALT_CAPS[(i + n + ALT_CAPS.length) % ALT_CAPS.length]; } },
+  { label: "Update every", val: function () { return settings.refresh / 1000 + " sec"; },
+    change: function (n) { var i = REFRESH_OPTIONS.indexOf(settings.refresh); if (i < 0) i = 1; settings.refresh = REFRESH_OPTIONS[(i + n + REFRESH_OPTIONS.length) % REFRESH_OPTIONS.length]; } },
   { label: "Ground traffic", val: function () { return settings.ground ? "Show" : "Hide"; },
     change: function () { settings.ground = !settings.ground; } },
   { label: "Close", val: function () { return ""; }, change: function () { closeMenu(); } }
@@ -657,7 +665,7 @@ try { tizen.tvinputdevice.registerKey("ColorF0Red"); } catch (e) {}
 window.addEventListener("resize", fit);
 fit(); render();
 setTimeout(fit, 300); setTimeout(fit, 1500);
-setInterval(tick, 500);
+setInterval(tick, 250);
 setInterval(burnInShift, 120000);
 (function loop() { drawRadar(); setTimeout(function () { requestAnimationFrame(loop); }, 66); })();
 fetchAircraft(); lastFetchAt = Date.now();
