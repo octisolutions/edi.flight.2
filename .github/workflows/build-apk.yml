@@ -29,19 +29,26 @@ jobs:
         run: gradle -p android assembleRelease --no-daemon
 
       - name: Rename
-        run: cp android/app/build/outputs/apk/release/app-release.apk EDI-FlightBoard.apk
+        run: |
+          cp android/app/build/outputs/apk/flightboard/release/app-flightboard-release.apk EDI-FlightBoard.apk
+          cp android/app/build/outputs/apk/squawk/release/app-squawk-release.apk SquawkWatch.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: EDI-FlightBoard-apk
-          path: EDI-FlightBoard.apk
+          name: TV-apps
+          path: |
+            EDI-FlightBoard.apk
+            SquawkWatch.apk
 
       # Publishes to a fixed download URL you can type into the Downloader app:
       # https://github.com/<you>/<repo>/releases/latest/download/EDI-FlightBoard.apk
+      # https://github.com/<you>/<repo>/releases/latest/download/SquawkWatch.apk
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
           name: EDI FlightBoard build ${{ github.run_number }}
-          files: EDI-FlightBoard.apk
+          files: |
+            EDI-FlightBoard.apk
+            SquawkWatch.apk
           make_latest: true

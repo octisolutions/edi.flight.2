@@ -1,3 +1,20 @@
+# EDI FlightBoard + Squawk Watch — TV apps
+
+This project builds **two Fire TV apps**:
+- **EDI FlightBoard**: live local traffic board (`web/`), download `releases/latest/download/EDI-FlightBoard.apk`
+- **Squawk Watch**: worldwide 7700 / 7600 / 7500 emergency tracker (`squawk-web/`), download `releases/latest/download/SquawkWatch.apk`
+
+## Squawk Watch
+Polls the whole world for emergency squawks (one request every 2.5 s, cycling 7700 → 7600 → 7500). While nothing new is happening a globe spins with a radar sweep; a new squawk triggers an alert sound, a banner, and the globe flies in and zooms to the aircraft. Every event is logged in the history list on the left (kept between restarts). Press OK on any entry for the info panel:
+- **Reason**: the transponder's own emergency type (medical, minimum fuel, no radio, unlawful interference) when the crew sets it, plus what the flight path shows (rapid descent, turning back, diverting, circling).
+- **Aircraft / airline / route**: type, registration, logo, origin → destination (adsbdb).
+- **News**: Google News headlines matched on the flight number from the last 3 days.
+
+Remote: ▲▼ choose · OK details · ◀ settings (codes on/off, airlines only, sound, auto-zoom, data source, clear history) · Back to the globe.
+Map: Natural Earth (public domain) via world-atlas.
+
+---
+
 # EDI FlightBoard — TV app
 
 Live flights around Edinburgh on your TV. A big "nearest aircraft" card shows callsign, airline, route (e.g. LGW → EDI with **ARRIVING** / **DEPARTED** tags), altitude, climb/descent, speed, distance and aircraft type. Below it is a departures-board list of what's in range, and on the right a live radar with the EDI runway, aircraft coloured by altitude and moving smoothly between updates.

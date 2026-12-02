@@ -154,8 +154,8 @@ public class MainActivity extends Activity {
                     c.setConnectTimeout(4000);
                     c.setReadTimeout(5000);
                     c.setUseCaches(false);
-                    c.setRequestProperty("User-Agent", "EDI-FlightBoard-TV/1.0");
-                    c.setRequestProperty("Accept", "application/json");
+                    c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android; Fire TV) EDI-TV-Apps/1.0");
+                    c.setRequestProperty("Accept", "application/json, application/rss+xml, text/xml, */*");
                     status = c.getResponseCode();
                     InputStream in = status >= 400 ? c.getErrorStream() : c.getInputStream();
                     if (in != null) {

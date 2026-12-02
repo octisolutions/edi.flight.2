@@ -1,0 +1,860 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Squawk Watch</title>
+<style>
+  :root {
+    --bg: #05080c; --panel: #0c1117; --line: #1a232d; --text: #e8edf2; --muted: #7d8894; --faint: #3a4450;
+    --c7700: #ff3b30; --c7600: #ffb000; --c7500: #c86bff; --green: #2ee07a;
+    --mono: "Roboto Mono", "DejaVu Sans Mono", "Courier New", monospace;
+    --sans: "Roboto", "Samsung One", "Helvetica Neue", Arial, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; background: var(--bg); overflow: hidden; }
+  body { font-family: var(--sans); color: var(--text); }
+  #stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; }
+
+  header { position: absolute; left: 48px; top: 28px; width: 1824px; height: 100px; display: flex; align-items: center;
+           justify-content: space-between; border-bottom: 2px solid var(--line); padding-bottom: 16px; }
+  .brand { display: flex; align-items: baseline; }
+  .brand h1 { font-size: 50px; font-weight: 800; letter-spacing: 8px; color: var(--c7700); margin-right: 26px; }
+  .brand .sub { font-size: 23px; color: var(--muted); white-space: nowrap; }
+  .live { display: inline-block; width: 14px; height: 14px; border-radius: 50%; background: var(--green); margin-right: 10px;
+          box-shadow: 0 0 12px var(--green); animation: pulse 2s infinite; }
+  .live.err { background: var(--c7700); box-shadow: 0 0 12px var(--c7700); }
+  @keyframes pulse { 50% { opacity: .35; } }
+  .clock { text-align: right; }
+  .clock .time { font-family: var(--mono); font-size: 50px; font-weight: 700; letter-spacing: 2px; }
+  .clock .date { font-size: 19px; color: var(--muted); letter-spacing: 3px; text-transform: uppercase; }
+
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; position: absolute; overflow: hidden; }
+
+  /* ---------- History ---------- */
+  #hist { left: 48px; top: 160px; width: 560px; height: 880px; padding: 22px 0 0; display: flex; flex-direction: column; }
+  .h-head { display: flex; justify-content: space-between; align-items: baseline; padding: 0 26px 14px; border-bottom: 1px solid var(--line); }
+  .h-head .t { font-size: 20px; letter-spacing: 4px; color: var(--muted); text-transform: uppercase; }
+  .h-head .n { font-family: var(--mono); font-size: 22px; color: var(--muted); }
+  #hrows { flex: 1; overflow: hidden; }
+  .row { display: flex; align-items: center; padding: 14px 22px 14px 26px; border-bottom: 1px solid var(--line); height: 86px; cursor: pointer; }
+  .row.sel { background: rgba(255,176,0,.09); box-shadow: inset 5px 0 0 var(--c7600); }
+  .chip { font-family: var(--mono); font-weight: 700; font-size: 22px; padding: 6px 10px; border-radius: 8px; color: #fff; flex: none; }
+  .chip.c7700 { background: #c92a20; } .chip.c7600 { background: #b07400; } .chip.c7500 { background: #7a3bb0; }
+  .row .mid { flex: 1; min-width: 0; margin: 0 14px; }
+  .row .cs { font-family: var(--mono); font-size: 26px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .al { font-size: 19px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+  .row .when { text-align: right; font-size: 18px; color: var(--muted); white-space: nowrap; flex: none; }
+  .row .when .act { color: var(--c7700); font-weight: 700; letter-spacing: 2px; animation: pulse 1.2s infinite; }
+  .row.ended .cs { color: #b7c0c9; }
+  .h-empty { padding: 40px 26px; color: var(--muted); font-size: 22px; line-height: 1.5; }
+  .h-foot { padding: 14px 26px; font-size: 17px; color: var(--faint); border-top: 1px solid var(--line); }
+  .h-foot b { color: var(--muted); }
+
+  /* ---------- Globe ---------- */
+  #globeCard { left: 640px; top: 160px; width: 1232px; height: 880px; background: #04070b; }
+  #globe { position: absolute; left: 0; top: 0; width: 1232px; height: 880px; }
+  #scan { position: absolute; left: 34px; bottom: 28px; pointer-events: none; }
+  #scan .big { font-size: 40px; font-weight: 800; letter-spacing: 10px; color: var(--green); }
+  #scan .big .dots:after { content: ""; animation: dots 1.6s steps(4) infinite; }
+  @keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
+  #scan .sub { font-size: 20px; color: var(--muted); margin-top: 6px; }
+  #alertBar { position: absolute; left: 0; top: 0; right: 0; height: 74px; display: none; align-items: center; padding: 0 30px;
+              background: linear-gradient(90deg, rgba(201,42,32,.95), rgba(201,42,32,.55)); color: #fff; font-size: 28px; font-weight: 700; letter-spacing: 1px; }
+  #alertBar.on { display: flex; animation: flash 1s 4; }
+  #alertBar.c7600 { background: linear-gradient(90deg, rgba(176,116,0,.95), rgba(176,116,0,.5)); }
+  #alertBar.c7500 { background: linear-gradient(90deg, rgba(122,59,176,.95), rgba(122,59,176,.5)); }
+  @keyframes flash { 50% { opacity: .55; } }
+
+  /* ---------- Info box ---------- */
+  #info { position: absolute; right: 22px; top: 22px; bottom: 22px; width: 600px; background: rgba(10,14,19,.94);
+          border: 1px solid #2a333d; border-radius: 16px; padding: 24px 28px; display: none; overflow: hidden; }
+  #info.open { display: block; }
+  #alertBar.on ~ #info { top: 92px; }
+  .i-head { display: flex; align-items: center; }
+  .i-head .mean { font-size: 22px; font-weight: 700; margin-left: 12px; flex: 1; }
+  .i-head .state { font-size: 17px; color: var(--muted); letter-spacing: 1px; }
+  .i-head .state.act { color: var(--c7700); font-weight: 700; animation: pulse 1.2s infinite; }
+  .i-id { display: flex; align-items: center; margin: 18px 0 14px; }
+  .i-cs { font-family: var(--mono); font-size: 50px; font-weight: 700; line-height: 1; }
+  .i-al { font-size: 24px; color: var(--muted); margin-top: 4px; }
+  .sec { border-top: 1px solid var(--line); padding: 12px 0 10px; }
+  .sec .k { font-size: 15px; letter-spacing: 3px; color: var(--muted); text-transform: uppercase; margin-bottom: 6px; }
+  .sec li { list-style: none; font-size: 20px; line-height: 1.35; margin: 3px 0; padding-left: 18px; position: relative; }
+  .sec li:before { content: ""; position: absolute; left: 2px; top: 10px; width: 7px; height: 7px; border-radius: 50%; background: var(--c7600); }
+  .sec li.inf:before { background: var(--faint); }
+  .sec li .src { color: var(--faint); font-size: 16px; }
+  .grid { display: flex; flex-wrap: wrap; }
+  .grid .c { width: 50%; margin: 3px 0 7px; }
+  .grid .c .v { font-family: var(--mono); font-size: 23px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .grid .c .l { font-size: 15px; color: var(--muted); letter-spacing: 2px; text-transform: uppercase; }
+  .news li { font-size: 18px; }
+  .news li:before { background: #4aa3ff; }
+  .news .cave { font-size: 15px; color: var(--faint); margin-top: 4px; }
+
+  .logo { position: relative; display: inline-block; vertical-align: middle; flex: none; background: #fff; border-radius: 14px; overflow: hidden; margin-right: 18px; }
+  .logo img { position: absolute; left: 8%; top: 8%; width: 84%; height: 84%; object-fit: contain; opacity: 0; }
+  .logo img.ok { opacity: 1; }
+  .logo .badgeTxt { position: absolute; left: 0; top: 0; right: 0; bottom: 0; display: flex; align-items: center; justify-content: center;
+                    color: #fff; font-family: var(--mono); font-weight: 700; }
+  .logo.has .badgeTxt { display: none; }
+
+  /* ---------- Settings ---------- */
+  #menu { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: rgba(0,0,0,.78); display: none; align-items: center; justify-content: center; }
+  #menu.open { display: flex; }
+  .m-box { width: 900px; background: var(--panel); border: 2px solid #6b1d17; border-radius: 22px; padding: 36px 48px; }
+  .m-box h2 { font-size: 38px; letter-spacing: 6px; color: var(--c7700); margin-bottom: 20px; }
+  .m-row { display: flex; justify-content: space-between; align-items: center; padding: 13px 24px; border-radius: 12px; font-size: 30px; margin-bottom: 6px; border: 2px solid transparent; }
+  .m-row .val { color: var(--c7600); font-family: var(--mono); }
+  .m-row.focus { border-color: var(--c7600); background: rgba(255,176,0,.08); }
+  .m-hint { font-size: 21px; color: var(--muted); margin-top: 18px; }
+  #toast { position: absolute; left: 50%; bottom: 60px; transform: translateX(-50%); background: var(--c7600); color: #000;
+           font-size: 30px; font-weight: 700; padding: 16px 34px; border-radius: 40px; opacity: 0; transition: opacity .3s; }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <header>
+    <div class="brand">
+      <h1>SQUAWK WATCH</h1>
+      <div class="sub"><span class="live" id="liveDot"></span><span id="subtitle">Starting…</span></div>
+    </div>
+    <div class="clock"><div class="time" id="clock">--:--:--</div><div class="date" id="date"></div></div>
+  </header>
+
+  <div class="card" id="hist">
+    <div class="h-head"><span class="t">Emergency history</span><span class="n" id="hcount"></span></div>
+    <div id="hrows"></div>
+    <div class="h-foot"><b>▲▼</b> choose · <b>OK</b> details · <b>◀</b> settings · <b>Back</b> globe</div>
+  </div>
+
+  <div class="card" id="globeCard">
+    <canvas id="globe" width="2464" height="1760"></canvas>
+    <div id="scan"><div class="big">SCANNING<span class="dots"></span></div><div class="sub" id="scanSub"></div></div>
+    <div id="alertBar"></div>
+    <div id="info"></div>
+  </div>
+
+  <div id="menu"><div class="m-box"><h2>SETTINGS</h2><div id="mrows"></div>
+    <div class="m-hint">▲▼ choose · ◀▶ or OK change · Back to close</div></div></div>
+  <div id="toast"></div>
+</div>
+
+<script src="world110.js"></script>
+<script src="world50.js"></script>
+<script>
+"use strict";
+
+/* ============================================================
+   CONFIG
+   ============================================================ */
+var CODES = {
+  "7700": { short: "EMERGENCY",     mean: "General emergency",           col: "#ff3b30" },
+  "7600": { short: "RADIO FAILURE", mean: "Radio failure (lost comms)",  col: "#ffb000" },
+  "7500": { short: "HIJACK CODE",   mean: "Unlawful interference",       col: "#c86bff" }
+};
+var CODE_LIST = ["7700", "7600", "7500"];
+// What the transponder's own emergency field means (set by the crew / avionics)
+var EMERG_TYPES = {
+  general: "General emergency declared on the transponder",
+  lifeguard: "Medical / lifeguard emergency (set by the crew)",
+  minfuel: "Minimum fuel (set by the crew)",
+  nordo: "No radio communications",
+  unlawful: "Unlawful interference (hijack) flagged",
+  downed: "Downed aircraft flagged"
+};
+var PROVIDERS = [
+  { name: "adsb.lol",       sqk: "https://api.adsb.lol/v2/sqk/{code}",          restUntil: 0, fails: 0 },
+  { name: "airplanes.live", sqk: "https://api.airplanes.live/v2/squawk/{code}", restUntil: 0, fails: 0 },
+  { name: "adsb.fi",        sqk: "https://opendata.adsb.fi/api/v2/sqk/{code}",  restUntil: 0, fails: 0 }
+];
+var ROUTE_URL = "https://api.adsbdb.com/v0/callsign/";
+var NEWS_URL = "https://news.google.com/rss/search?q={q}&hl=en-GB&gl=GB&ceid=GB:en";
+var CORS_PROXY = "";   // only for Samsung/browser use, same as FlightBoard
+var POLL_MS = 2500;    // one request every 2.5 s, cycling the three codes (each code every ~7.5 s)
+var ALERT_HOLD_MS = 35000;
+var MAX_EVENTS = 150;
+
+var AIRLINES = {
+  EZY:"easyJet", EJU:"easyJet Europe", EZS:"easyJet Switzerland", BAW:"British Airways", SHT:"British Airways", CFE:"BA CityFlyer",
+  RYR:"Ryanair", RUK:"Ryanair UK", LOG:"Loganair", EXS:"Jet2", TOM:"TUI Airways", KLM:"KLM", EIN:"Aer Lingus", DLH:"Lufthansa",
+  AFR:"Air France", UAE:"Emirates", QTR:"Qatar Airways", UAL:"United", DAL:"Delta", AAL:"American", ACA:"Air Canada", WJA:"WestJet",
+  TRA:"Transavia", VLG:"Vueling", IBE:"Iberia", SAS:"SAS", FIN:"Finnair", NOZ:"Norwegian", NSZ:"Norwegian", WZZ:"Wizz Air",
+  WUK:"Wizz Air UK", TAP:"TAP Air Portugal", THY:"Turkish Airlines", ICE:"Icelandair", SWR:"Swiss", BEL:"Brussels Airlines",
+  AUA:"Austrian", VIR:"Virgin Atlantic", ETD:"Etihad", FDX:"FedEx", UPS:"UPS", JBU:"JetBlue", SWA:"Southwest", ASA:"Alaska Airlines",
+  SKW:"SkyWest", RPA:"Republic", ENY:"Envoy", NKS:"Spirit", FFT:"Frontier", AAY:"Allegiant", QFA:"Qantas", ANZ:"Air New Zealand",
+  CPA:"Cathay Pacific", SIA:"Singapore Airlines", JAL:"Japan Airlines", ANA:"All Nippon", KAL:"Korean Air", CCA:"Air China",
+  CES:"China Eastern", CSN:"China Southern", AIC:"Air India", IGO:"IndiGo", SVA:"Saudia", ELY:"El Al", PGT:"Pegasus",
+  AFL:"Aeroflot", LOT:"LOT", ITY:"ITA Airways", AEE:"Aegean", EWG:"Eurowings", CLH:"Lufthansa CityLine", AZU:"Azul", GLO:"Gol",
+  TAM:"LATAM", LAN:"LATAM", AVA:"Avianca", AMX:"Aeromexico", VOI:"Volaris", ETH:"Ethiopian", KQA:"Kenya Airways", SAA:"South African",
+  RAM:"Royal Air Maroc", MSR:"EgyptAir", GTI:"Atlas Air", CLX:"Cargolux", BOX:"AeroLogic", DHK:"DHL", BCS:"DHL", ABW:"AirBridgeCargo"
+};
+var IATA_OF = {
+  EZY:"U2", EJU:"EC", EZS:"DS", BAW:"BA", SHT:"BA", CFE:"BA", RYR:"FR", RUK:"RK", LOG:"LM", EXS:"LS", TOM:"BY", KLM:"KL",
+  EIN:"EI", DLH:"LH", AFR:"AF", UAE:"EK", QTR:"QR", UAL:"UA", DAL:"DL", AAL:"AA", ACA:"AC", WJA:"WS", TRA:"HV", VLG:"VY",
+  IBE:"IB", SAS:"SK", FIN:"AY", NOZ:"DY", NSZ:"D8", WZZ:"W6", WUK:"W9", TAP:"TP", THY:"TK", ICE:"FI", SWR:"LX", BEL:"SN",
+  AUA:"OS", VIR:"VS", ETD:"EY", FDX:"FX", UPS:"5X", JBU:"B6", SWA:"WN", ASA:"AS", SKW:"OO", NKS:"NK", FFT:"F9", QFA:"QF",
+  ANZ:"NZ", CPA:"CX", SIA:"SQ", JAL:"JL", ANA:"NH", KAL:"KE", CCA:"CA", CES:"MU", CSN:"CZ", AIC:"AI", IGO:"6E", SVA:"SV",
+  ELY:"LY", PGT:"PC", AFL:"SU", LOT:"LO", ITY:"AZ", AEE:"A3", EWG:"EW", AZU:"AD", GLO:"G3", TAM:"LA", AVA:"AV", AMX:"AM",
+  ETH:"ET", KQA:"KQ", SAA:"SA", RAM:"AT", MSR:"MS", CLX:"CV"
+};
+var LOGO_SOURCES = [
+  "https://images.kiwi.com/airlines/64/{IATA}.png",
+  "https://pics.avs.io/128/128/{IATA}.png",
+  "https://content.airhex.com/content/logos/airlines_{IATA}_100_100_s.png"
+];
+
+/* ============================================================
+   STATE
+   ============================================================ */
+var settings = loadSettings();
+var events = loadEvents();          // emergency history (newest first in display)
+var routes = {};                    // callsign -> route | null
+var routePending = {};
+var news = {};                      // event id -> { at, items[] }
+var logoSrc = {};
+var firstPollDone = {};             // code -> true once we've seen the initial state (no alerts for those)
+var codeCursor = 0, polling = false, pollStartedAt = 0, lastPollAt = 0, lastOkAt = 0, lastError = "", provIdx = 0;
+var view = "scan";                  // scan | alert | focus
+var focusId = null, alertUntil = 0, alertQueue = [];
+var selIdx = 0, menuOpen = false, menuIdx = 0;
+var dirty = false, lastSave = 0;
+
+function loadSettings() {
+  var d = { c7700: true, c7600: true, c7500: true, airlinesOnly: false, sound: true, autoZoom: true, source: "auto", lastGood: "" };
+  try { var s = JSON.parse(localStorage.getItem("sqw-settings") || "{}"); for (var k in s) d[k] = s[k]; } catch (e) {}
+  return d;
+}
+function saveSettings() { try { localStorage.setItem("sqw-settings", JSON.stringify(settings)); } catch (e) {} }
+function loadEvents() {
+  try {
+    var e = JSON.parse(localStorage.getItem("sqw-events") || "[]");
+    e.forEach(function (x) { x.active = false; x.miss = 0; });   // nothing is "live" until we see it again
+    return e;
+  } catch (er) { return []; }
+}
+function saveEvents() {
+  try {
+    events.sort(function (a, b) { return b.lastSeen - a.lastSeen; });
+    if (events.length > MAX_EVENTS) events.length = MAX_EVENTS;
+    localStorage.setItem("sqw-events", JSON.stringify(events));
+  } catch (e) {}
+  dirty = false; lastSave = Date.now();
+}
+if (provByName(settings.lastGood) >= 0) provIdx = provByName(settings.lastGood);
+
+/* ============================================================
+   HTTP (native bridge on Android, XHR elsewhere)
+   ============================================================ */
+var nativeCalls = {}, nativeId = 0;
+window.__nativeResponse = function (id, status, body) { var cb = nativeCalls[id]; delete nativeCalls[id]; if (cb) cb(status, body); };
+function xhr(url, done, fail) {
+  var x = new XMLHttpRequest();
+  x.open("GET", url, true); x.timeout = 10000;
+  x.onload = function () { done(x.status, x.responseText); };
+  x.onerror = x.ontimeout = fail;
+  x.send();
+}
+function getText(url) {
+  return new Promise(function (resolve, reject) {
+    function done(status, text) {
+      if (status === 404) return resolve(null);
+      if (status === 0) return reject(new Error(text ? "network (" + String(text).slice(0, 40) + ")" : "network"));
+      if (status < 200 || status >= 300) return reject(new Error("HTTP " + status));
+      resolve(text);
+    }
+    if (window.NativeHttp && window.NativeHttp.get) {
+      var id = ++nativeId; nativeCalls[id] = done;
+      window.NativeHttp.get(url, id);
+      setTimeout(function () { if (nativeCalls[id]) { delete nativeCalls[id]; reject(new Error("timeout")); } }, 8000);
+    } else {
+      xhr(url, done, function () {
+        if (CORS_PROXY) xhr(CORS_PROXY + encodeURIComponent(url), done, function () { reject(new Error("network")); });
+        else reject(new Error("network (CORS?)"));
+      });
+    }
+  });
+}
+function getJSON(url) { return getText(url).then(function (t) { return t === null ? null : JSON.parse(t); }); }
+
+/* ---------- providers (same approach as FlightBoard) ---------- */
+function provByName(n) { for (var i = 0; i < PROVIDERS.length; i++) if (PROVIDERS[i].name === n) return i; return -1; }
+function pickProvider() {
+  var pinned = provByName(settings.source);
+  if (pinned >= 0) return pinned;
+  var now = Date.now();
+  for (var k = 0; k < PROVIDERS.length; k++) { var i = (provIdx + k) % PROVIDERS.length; if (PROVIDERS[i].restUntil <= now) return i; }
+  var best = 0; PROVIDERS.forEach(function (p, i) { if (p.restUntil < PROVIDERS[best].restUntil) best = i; }); return best;
+}
+function providerFailed(i, err) {
+  var p = PROVIDERS[i], msg = String(err && err.message || err);
+  p.fails++;
+  p.restUntil = Date.now() + (/HTTP (429|403|503)/.test(msg) ? 120000 : Math.min(60000, 5000 * p.fails));
+  lastError = p.name + ": " + msg.replace(/^Error: /, "");
+  provIdx = (i + 1) % PROVIDERS.length;
+}
+function providerOk(i) {
+  PROVIDERS[i].fails = 0; provIdx = i; lastError = "";
+  if (settings.lastGood !== PROVIDERS[i].name) { settings.lastGood = PROVIDERS[i].name; saveSettings(); }
+}
+
+/* ============================================================
+   GEO HELPERS
+   ============================================================ */
+var D2R = Math.PI / 180, R2D = 180 / Math.PI;
+function distNm(la1, lo1, la2, lo2) {
+  var dLa = (la2 - la1) * D2R, dLo = (lo2 - lo1) * D2R;
+  var a = Math.sin(dLa/2)*Math.sin(dLa/2) + Math.cos(la1*D2R)*Math.cos(la2*D2R)*Math.sin(dLo/2)*Math.sin(dLo/2);
+  return 3440.065 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+function bearing(la1, lo1, la2, lo2) {
+  var y = Math.sin((lo2-lo1)*D2R) * Math.cos(la2*D2R);
+  var x = Math.cos(la1*D2R)*Math.sin(la2*D2R) - Math.sin(la1*D2R)*Math.cos(la2*D2R)*Math.cos((lo2-lo1)*D2R);
+  return (Math.atan2(y, x) * R2D + 360) % 360;
+}
+function angDiff(a, b) { var d = Math.abs(((a - b) % 360 + 540) % 360 - 180); return d; }
+function fmt(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ","); }
+function latLonTxt(lat, lon) { return Math.abs(lat).toFixed(1) + "°" + (lat >= 0 ? "N" : "S") + " " + Math.abs(lon).toFixed(1) + "°" + (lon >= 0 ? "E" : "W"); }
+function ago(t) {
+  var s = Math.round((Date.now() - t) / 1000);
+  if (s < 60) return s + "s ago"; if (s < 3600) return Math.round(s / 60) + " min ago";
+  if (s < 86400) return Math.round(s / 3600) + " h ago"; return Math.round(s / 86400) + " d ago";
+}
+function hhmm(t) { var d = new Date(t); return (d.getHours() < 10 ? "0" : "") + d.getHours() + ":" + (d.getMinutes() < 10 ? "0" : "") + d.getMinutes(); }
+function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+function $(id) { return document.getElementById(id); }
+
+/* ============================================================
+   POLLING & EVENT TRACKING
+   ============================================================ */
+function enabledCodes() { return CODE_LIST.filter(function (c) { return settings["c" + c]; }); }
+
+function poll() {
+  var codes = enabledCodes(); if (!codes.length) return;
+  var code = codes[codeCursor % codes.length]; codeCursor++;
+  var pi = pickProvider();
+  polling = true; pollStartedAt = Date.now();
+  getJSON(PROVIDERS[pi].sqk.replace("{code}", code)).then(function (data) {
+    providerOk(pi); lastOkAt = Date.now(); polling = false;
+    processCode(code, (data && (data.ac || data.aircraft)) || []);
+  }).catch(function (e) {
+    providerFailed(pi, e); polling = false; renderHeader();
+  });
+}
+
+function findEvent(hex, code) {
+  for (var i = 0; i < events.length; i++) {
+    var e = events[i];
+    if (e.hex === hex && e.squawk === code && (e.active || Date.now() - e.lastSeen < 30 * 60000)) return e;
+  }
+  return null;
+}
+
+function processCode(code, arr) {
+  var now = Date.now(), seen = {};
+  arr.forEach(function (a) {
+    if (typeof a.lat !== "number" || typeof a.lon !== "number" || !a.hex) return;
+    if (a.squawk && a.squawk !== code) return;
+    seen[a.hex] = true;
+    var e = findEvent(a.hex, code), isNew = false;
+    if (!e) {
+      isNew = true;
+      e = { id: a.hex + "-" + code + "-" + now, hex: a.hex, squawk: code, firstSeen: now, trail: [], active: true, miss: 0,
+            startAlt: null, startTrack: null, quiet: !firstPollDone[code] };
+      events.unshift(e);
+    }
+    var ground = a.alt_baro === "ground";
+    e.active = true; e.miss = 0; e.lastSeen = now;
+    e.cs = (a.flight || "").trim() || e.cs || ""; e.reg = a.r || e.reg || ""; e.type = a.t || e.type || ""; e.desc = a.desc || e.desc || "";
+    e.lat = a.lat; e.lon = a.lon; e.ground = ground;
+    e.alt = ground ? 0 : (typeof a.alt_baro === "number" ? a.alt_baro : (a.alt_geom || e.alt || 0));
+    e.gs = a.gs || 0; e.track = typeof a.track === "number" ? a.track : e.track;
+    e.vr = typeof a.baro_rate === "number" ? a.baro_rate : (a.geom_rate || 0);
+    if (a.emergency && a.emergency !== "none") e.emergency = a.emergency;
+    if (e.startAlt === null && !ground) e.startAlt = e.alt;
+    if (e.startTrack === null && typeof e.track === "number") e.startTrack = e.track;
+    if (e.minAlt === undefined || e.alt < e.minAlt) e.minAlt = e.alt;
+    var last = e.trail[e.trail.length - 1];
+    if (!last || now - last[0] > 20000) { e.trail.push([now, +a.lat.toFixed(3), +a.lon.toFixed(3), Math.round(e.alt), Math.round(e.track || 0)]); if (e.trail.length > 90) e.trail.shift(); }
+    if (e.cs) lookupRoute(e.cs);
+    if (isNew && !e.quiet) alertQueue.push(e.id);
+  });
+  // anything of this code we didn't see twice in a row has cleared its squawk
+  events.forEach(function (e) {
+    if (e.squawk === code && e.active && !seen[e.hex] && ++e.miss >= 2) { e.active = false; e.endedAt = e.lastSeen; }
+  });
+  firstPollDone[code] = true;
+  dirty = true;
+  renderHistory(); renderHeader();
+  if (focusId && view !== "scan") renderInfo();
+}
+
+/* ---------- route + airline ---------- */
+function lookupRoute(cs) {
+  if (!cs || cs in routes || routePending[cs]) return;
+  routePending[cs] = true;
+  getJSON(ROUTE_URL + encodeURIComponent(cs)).then(function (d) {
+    var fr = d && d.response && d.response.flightroute;
+    routes[cs] = fr && fr.origin && fr.destination ? {
+      from: fr.origin.iata_code || fr.origin.icao_code, to: fr.destination.iata_code || fr.destination.icao_code,
+      fromCity: fr.origin.municipality || fr.origin.name || "", toCity: fr.destination.municipality || fr.destination.name || "",
+      fromLat: fr.origin.latitude, fromLon: fr.origin.longitude, toLat: fr.destination.latitude, toLon: fr.destination.longitude,
+      airline: fr.airline ? fr.airline.name : "",
+      airlineIata: (fr.airline && fr.airline.iata) || (fr.callsign_iata ? String(fr.callsign_iata).slice(0, 2) : ""),
+      flightIata: fr.callsign_iata || ""
+    } : null;
+  }).catch(function () {}).then(function () { delete routePending[cs]; renderHistory(); if (focusId) renderInfo(); });
+}
+function isAirlineCs(cs) { return /^[A-Z]{3}\d/.test(cs || ""); }
+function airlineName(e) {
+  var r = routes[e.cs]; if (r && r.airline) return r.airline;
+  if (isAirlineCs(e.cs) && AIRLINES[e.cs.slice(0, 3)]) return AIRLINES[e.cs.slice(0, 3)];
+  if (e.desc) return e.desc;
+  return e.cs && !isAirlineCs(e.cs) ? "Private / general aviation" : "Unknown operator";
+}
+function isAirline(e) { var r = routes[e.cs]; return !!(r && r.airline) || (isAirlineCs(e.cs) && !!AIRLINES[e.cs.slice(0, 3)]); }
+function airlineIata(e) {
+  var r = routes[e.cs];
+  if (r && r.airlineIata && /^[A-Z0-9]{2}$/.test(r.airlineIata)) return r.airlineIata;
+  return isAirlineCs(e.cs) ? (IATA_OF[e.cs.slice(0, 3)] || "") : "";
+}
+function badgeColour(code) { var h = 0; for (var i = 0; i < code.length; i++) h = (h * 31 + code.charCodeAt(i)) % 360; return "hsl(" + h + ",55%,38%)"; }
+function logoHtml(e, size) {
+  var code = airlineIata(e); if (!code) return "";
+  var idx = code in logoSrc ? logoSrc[code] : 0, known = code in logoSrc && idx >= 0;
+  var badge = '<span class="badgeTxt" style="background:' + badgeColour(code) + ';font-size:' + Math.round(size * 0.38) + 'px">' + esc(code) + '</span>';
+  if (idx < 0) return '<span class="logo" style="width:' + size + 'px;height:' + size + 'px">' + badge + '</span>';
+  return '<span class="logo' + (known ? " has" : "") + '" style="width:' + size + 'px;height:' + size + 'px">' + badge +
+    '<img' + (known ? ' class="ok"' : '') + ' src="' + LOGO_SOURCES[idx].replace("{IATA}", code) + '" data-code="' + code + '" data-i="' + idx +
+    '" onload="logoLoaded(this)" onerror="logoFailed(this)" alt=""></span>';
+}
+window.logoLoaded = function (img) {
+  if (img.naturalWidth < 8) return logoFailed(img);
+  logoSrc[img.getAttribute("data-code")] = +img.getAttribute("data-i"); img.className = "ok";
+  if (img.parentNode) img.parentNode.className = "logo has";
+};
+window.logoFailed = function (img) {
+  var code = img.getAttribute("data-code"), i = +img.getAttribute("data-i") + 1;
+  if (i < LOGO_SOURCES.length) { logoSrc[code] = i; img.setAttribute("data-i", i); img.src = LOGO_SOURCES[i].replace("{IATA}", code); }
+  else { logoSrc[code] = -1; if (img.parentNode) { img.parentNode.className = "logo"; img.parentNode.removeChild(img); } }
+};
+
+/* ---------- news headlines (Google News RSS) ---------- */
+function fetchNews(e) {
+  if (!(window.NativeHttp || CORS_PROXY)) return;                 // browsers can't read Google News directly
+  var n = news[e.id]; if (n && (n.loading || Date.now() - n.at < 10 * 60000)) return;
+  news[e.id] = { at: Date.now(), items: n ? n.items : [], loading: true };
+  var r = routes[e.cs], terms = [];
+  if (r && r.flightIata) terms.push('"' + r.flightIata + '"');
+  if (e.cs) terms.push('"' + e.cs + '"');
+  if (!isAirlineCs(e.cs) && e.reg) terms.push('"' + e.reg + '"');
+  if (!terms.length) { news[e.id].loading = false; return; }
+  var q = "(" + terms.join(" OR ") + ") (emergency OR diverted OR diverts OR returned OR mayday OR squawk) when:3d";
+  getText(NEWS_URL.replace("{q}", encodeURIComponent(q))).then(function (xml) {
+    var items = [];
+    if (xml) {
+      var doc = new DOMParser().parseFromString(xml, "text/xml");
+      var nodes = doc.getElementsByTagName("item");
+      for (var i = 0; i < nodes.length && items.length < 3; i++) {
+        var t = nodes[i].getElementsByTagName("title")[0], s = nodes[i].getElementsByTagName("source")[0], d = nodes[i].getElementsByTagName("pubDate")[0];
+        if (t) items.push({ title: t.textContent.replace(/ - [^-]+$/, ""), source: s ? s.textContent : "", at: d ? Date.parse(d.textContent) : 0 });
+      }
+    }
+    news[e.id] = { at: Date.now(), items: items, loading: false };
+  }).catch(function () { news[e.id] = { at: Date.now(), items: [], loading: false, failed: true }; })
+    .then(function () { if (focusId === e.id) renderInfo(); });
+}
+
+/* ---------- reasons: broadcast data + what the flight path shows ---------- */
+function reasons(e) {
+  var out = [], r = routes[e.cs];
+  if (e.emergency && EMERG_TYPES[e.emergency]) out.push({ t: EMERG_TYPES[e.emergency], src: "transponder" });
+  else out.push({ t: "Squawk " + e.squawk + " set — " + CODES[e.squawk].mean.toLowerCase() + ". No specific type was broadcast.", src: "transponder" });
+  if (e.squawk === "7500") out.push({ t: "7500 is very often entered by mistake and corrected within minutes.", src: "note" });
+  if (e.squawk === "7600") out.push({ t: "Crews squawk 7600 when they can't talk to air traffic control; often a radio or electrical fault.", src: "note" });
+
+  if (e.ground) out.push({ t: "Now on the ground.", src: "flight path", inf: true });
+  if (e.startAlt !== null && !e.ground && e.startAlt - e.alt >= 5000)
+    out.push({ t: "Descended " + fmt(e.startAlt - e.alt) + " ft since the squawk began (" + fmt(e.startAlt) + " → " + fmt(e.alt) + " ft).", src: "flight path", inf: true });
+  if (e.vr <= -3000 && !e.ground)
+    out.push({ t: "Descending fast (" + fmt(-e.vr) + " ft/min) — consistent with an emergency descent, e.g. a pressurisation problem.", src: "flight path", inf: true });
+  if (e.startTrack !== null && typeof e.track === "number" && angDiff(e.startTrack, e.track) >= 120)
+    out.push({ t: "Has turned back (about " + Math.round(angDiff(e.startTrack, e.track)) + "° change of direction).", src: "flight path", inf: true });
+  if (r && typeof r.toLat === "number" && typeof e.track === "number" && !e.ground) {
+    var dDest = distNm(e.lat, e.lon, r.toLat, r.toLon), bDest = bearing(e.lat, e.lon, r.toLat, r.toLon);
+    var bOrig = typeof r.fromLat === "number" ? bearing(e.lat, e.lon, r.fromLat, r.fromLon) : null;
+    if (dDest > 60 && angDiff(bDest, e.track) > 100) {
+      if (bOrig !== null && angDiff(bOrig, e.track) < 40) out.push({ t: "Heading back towards " + r.fromCity + " (" + r.from + ").", src: "flight path", inf: true });
+      else out.push({ t: "Not heading for " + r.toCity + " (" + r.to + ") — likely diverting.", src: "flight path", inf: true });
+    }
+  }
+  // circling: lots of turning in the recent trail
+  var tr = e.trail.filter(function (p) { return Date.now() - p[0] < 15 * 60000; }), turn = 0;
+  for (var i = 1; i < tr.length; i++) turn += angDiff(tr[i][4], tr[i - 1][4]);
+  if (turn > 300) out.push({ t: "Circling — possibly holding while the crew works the problem, or burning fuel before landing.", src: "flight path", inf: true });
+  if (!e.active) out.push({ t: "Squawk cleared after " + Math.max(1, Math.round((e.lastSeen - e.firstSeen) / 60000)) + " min.", src: "tracking", inf: true });
+  return out;
+}
+
+/* ============================================================
+   RENDERING — header, history, info
+   ============================================================ */
+function visibleEvents() {
+  return events.filter(function (e) {
+    return settings["c" + e.squawk] && (!settings.airlinesOnly || isAirline(e));
+  }).sort(function (a, b) { return (b.active - a.active) || (b.active ? b.firstSeen - a.firstSeen : b.lastSeen - a.lastSeen); });
+}
+function renderHeader() {
+  var ok = lastOkAt && Date.now() - lastOkAt < 30000;
+  $("liveDot").className = "live" + (ok ? "" : " err");
+  var act = visibleEvents().filter(function (e) { return e.active; }).length;
+  $("subtitle").textContent = ok
+    ? "Scanning worldwide · " + enabledCodes().join(" · ") + " · " + act + " active · via " + PROVIDERS[provIdx].name
+    : (lastError ? "Can't reach flight data (" + lastError + ") · retrying…" : "Connecting…");
+  $("scanSub").textContent = ok ? "Last check " + Math.max(0, Math.round((Date.now() - lastOkAt) / 1000)) + "s ago · " +
+    (act ? act + " aircraft squawking now" : "no emergency squawks right now") : "Waiting for data…";
+}
+function renderHistory() {
+  var list = visibleEvents();
+  if (selIdx >= list.length) selIdx = Math.max(0, list.length - 1);
+  $("hcount").textContent = list.length ? list.length + " logged" : "";
+  if (!list.length) {
+    $("hrows").innerHTML = '<div class="h-empty">No emergency squawks logged yet.<br>New 7700, 7600 and 7500 codes will appear here as they happen anywhere in the world.</div>';
+    return;
+  }
+  var start = Math.max(0, Math.min(selIdx - 3, list.length - 8));
+  $("hrows").innerHTML = list.slice(start, start + 8).map(function (e, i) {
+    var idx = start + i, r = routes[e.cs];
+    return '<div class="row' + (idx === selIdx ? " sel" : "") + (e.active ? "" : " ended") + '" data-idx="' + idx + '">' +
+      '<span class="chip c' + e.squawk + '">' + e.squawk + '</span>' +
+      '<div class="mid"><div class="cs">' + esc(e.cs || e.reg || e.hex.toUpperCase()) + (r ? ' <span style="color:var(--muted);font-weight:400;font-size:20px">' + esc(r.from) + '›' + esc(r.to) + '</span>' : '') + '</div>' +
+      '<div class="al">' + esc(airlineName(e)) + (e.type ? " · " + esc(e.type) : "") + '</div></div>' +
+      '<div class="when">' + (e.active ? '<div class="act">● LIVE</div>' : '<div>' + hhmm(e.firstSeen) + '</div>') +
+      '<div>' + ago(e.active ? e.firstSeen : e.lastSeen) + '</div></div></div>';
+  }).join("");
+}
+function eventById(id) { for (var i = 0; i < events.length; i++) if (events[i].id === id) return events[i]; return null; }
+
+function renderInfo() {
+  var e = eventById(focusId), box = $("info");
+  if (!e || view === "scan") { box.className = ""; return; }
+  box.className = "open";
+  fetchNews(e);
+  var r = routes[e.cs], c = CODES[e.squawk];
+  var rs = reasons(e).map(function (x) {
+    return '<li' + (x.inf ? ' class="inf"' : '') + '>' + esc(x.t) + ' <span class="src">· ' + x.src + '</span></li>';
+  }).join("");
+  var n = news[e.id], newsHtml;
+  if (!(window.NativeHttp || CORS_PROXY)) newsHtml = '<div class="cave">News search runs in the TV app.</div>';
+  else if (!n || n.loading) newsHtml = '<div class="cave">Searching news…</div>';
+  else if (!n.items.length) newsHtml = '<div class="cave">' + (n.failed ? "Couldn't reach news search." : "No news reports yet — details usually appear hours later.") + '</div>';
+  else newsHtml = '<ul>' + n.items.map(function (it) {
+    return '<li>' + esc(it.title) + ' <span class="src">· ' + esc(it.source) + (it.at ? ", " + ago(it.at) : "") + '</span></li>';
+  }).join("") + '</ul><div class="cave">Headlines are matched by flight number and may refer to another day.</div>';
+
+  box.innerHTML =
+    '<div class="i-head"><span class="chip c' + e.squawk + '">' + e.squawk + '</span><span class="mean">' + c.mean + '</span>' +
+      '<span class="state' + (e.active ? ' act">● LIVE' : '">ENDED ' + hhmm(e.lastSeen)) + '</span></div>' +
+    '<div class="i-id">' + logoHtml(e, 84) + '<div><div class="i-cs" style="color:' + c.col + '">' + esc(e.cs || e.reg || e.hex.toUpperCase()) + '</div>' +
+      '<div class="i-al">' + esc(airlineName(e)) + '</div></div></div>' +
+    '<div class="sec"><div class="k">Reason</div><ul>' + rs + '</ul></div>' +
+    '<div class="sec grid">' +
+      cell("Aircraft", (e.type || "—") + (e.reg ? " · " + e.reg : "")) +
+      cell("Route", r ? r.from + " → " + r.to : "Unknown") +
+      cell("Altitude", e.ground ? "Ground" : fmt(e.alt) + " ft" + (e.vr <= -300 ? " ▼" : e.vr >= 300 ? " ▲" : "")) +
+      cell("Speed", Math.round(e.gs) + " kt") +
+      cell("Position", latLonTxt(e.lat, e.lon)) +
+      cell("Squawking", hhmm(e.firstSeen) + " · " + Math.max(1, Math.round((e.lastSeen - e.firstSeen) / 60000)) + " min") +
+    '</div>' +
+    '<div class="sec news"><div class="k">News</div>' + newsHtml + '</div>';
+}
+function cell(l, v) { return '<div class="c"><div class="l">' + l + '</div><div class="v">' + esc(v) + '</div></div>'; }
+
+/* ---------- alerts ---------- */
+var audioCtx = null;
+function beep() {
+  if (!settings.sound) return;
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    [0, 0.28, 0.56].forEach(function (t, i) {
+      var o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = "square"; o.frequency.value = i === 2 ? 660 : 880;
+      g.gain.setValueAtTime(0.0001, audioCtx.currentTime + t);
+      g.gain.exponentialRampToValueAtTime(0.12, audioCtx.currentTime + t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + t + 0.22);
+      o.connect(g); g.connect(audioCtx.destination); o.start(audioCtx.currentTime + t); o.stop(audioCtx.currentTime + t + 0.25);
+    });
+  } catch (x) {}
+}
+function startAlert(e) {
+  view = "alert"; focusId = e.id; alertUntil = Date.now() + ALERT_HOLD_MS;
+  var list = visibleEvents(); for (var i = 0; i < list.length; i++) if (list[i].id === e.id) selIdx = i;
+  var bar = $("alertBar");
+  bar.className = "on c" + e.squawk;
+  bar.textContent = "⚠ NEW SQUAWK " + e.squawk + " · " + CODES[e.squawk].short + " — " + (e.cs || e.reg || e.hex.toUpperCase()) + " · " + airlineName(e);
+  beep();
+  if (settings.autoZoom) flyTo(e.lat, e.lon, true);
+  renderHistory(); renderInfo();
+}
+function backToScan() {
+  view = "scan"; focusId = null; $("alertBar").className = ""; renderInfo();
+  cam.tR = globeR(); cam.tLat = 22;
+}
+function focusEvent(e) {
+  view = "focus"; focusId = e.id; $("alertBar").className = "";
+  flyTo(e.lat, e.lon, true); renderInfo(); renderHistory();
+}
+
+/* ============================================================
+   GLOBE (orthographic projection on canvas)
+   ============================================================ */
+var cv = $("globe"), ctx = cv.getContext("2d");
+var W = cv.width, H = cv.height, CX = W / 2, CY = H / 2;
+// where the globe centre sits horizontally: middle normally, shifted left when the info panel is open
+var INFO_W = 2 * (600 + 22);   // info panel width in canvas pixels
+function globeR() { return Math.min(W, H) * 0.44; }
+var cam = { lon: -20, lat: 22, R: globeR(), tLon: -20, tLat: 22, tR: globeR(), flying: false, cx: W / 2 };
+function flyTo(lat, lon, zoom) {
+  cam.tLat = Math.max(-70, Math.min(70, lat)); cam.tLon = lon;
+  cam.tR = zoom ? (H * 0.5) / (1400 / 6371) : globeR();       // ~1,400 km from centre to edge when zoomed
+  cam.flying = true;
+}
+// decode delta-encoded rings into Float32Arrays [lon,lat,...] with a bounding cap for culling
+function decode(set) {
+  return set.map(function (r) {
+    var a = new Float32Array(r.length), x = 0, y = 0, sx = 0, sy = 0, sz = 0;
+    for (var i = 0; i < r.length; i += 2) {
+      x += r[i]; y += r[i + 1]; a[i] = x / 20; a[i + 1] = y / 20;
+      var la = a[i + 1] * D2R, lo = a[i] * D2R; sx += Math.cos(la) * Math.cos(lo); sy += Math.cos(la) * Math.sin(lo); sz += Math.sin(la);
+    }
+    var cLat = Math.atan2(sz, Math.sqrt(sx * sx + sy * sy)) * R2D, cLon = Math.atan2(sy, sx) * R2D, rad = 0;
+    for (var j = 0; j < a.length; j += 2) rad = Math.max(rad, distNm(cLat, cLon, a[j + 1], a[j]) / 60);
+    return { p: a, cLat: cLat, cLon: cLon, rad: rad };
+  });
+}
+var MAP110 = { land: decode(window.WORLD110.land), borders: decode(window.WORLD110.borders) };
+var MAP50 = null;   // decoded lazily the first time we zoom in
+function map50() { if (!MAP50) MAP50 = { land: decode(window.WORLD50.land), borders: decode(window.WORLD50.borders) }; return MAP50; }
+
+var sinLat0 = 0, cosLat0 = 1;
+function project(lon, lat, out) {
+  var l = (lon - cam.lon) * D2R, p = lat * D2R, cp = Math.cos(p);
+  out[0] = CX + cam.R * cp * Math.sin(l);
+  out[1] = CY - cam.R * (cosLat0 * Math.sin(p) - sinLat0 * cp * Math.cos(l));
+  out[2] = sinLat0 * Math.sin(p) + cosLat0 * cp * Math.cos(l);      // > 0 means facing us
+  return out;
+}
+function viewHalfAngle() { var mx = Math.max(CX, W - CX), d = Math.sqrt(mx * mx + CY * CY) / cam.R; return d >= 1 ? 90 : Math.asin(d) * R2D; }
+function drawRings(set, fill) {
+  var half = viewHalfAngle() + 2, pt = [0, 0, 0];
+  set.forEach(function (ring) {
+    if (distNm(cam.lat, cam.lon, ring.cLat, ring.cLon) / 60 - ring.rad > half) return;
+    var a = ring.p, started = false, anyFront = false;
+    ctx.beginPath();
+    for (var i = 0; i < a.length; i += 2) {
+      project(a[i], a[i + 1], pt);
+      if (pt[2] < 0) {
+        if (!fill) { started = false; continue; }
+        // push back-facing points to the horizon so filled shapes stay closed
+        var dx = pt[0] - CX, dy = pt[1] - CY, k = cam.R / (Math.sqrt(dx * dx + dy * dy) || 1);
+        pt[0] = CX + dx * k; pt[1] = CY + dy * k;
+      } else anyFront = true;
+      if (!started) { ctx.moveTo(pt[0], pt[1]); started = true; } else ctx.lineTo(pt[0], pt[1]);
+    }
+    if (!anyFront) return;
+    if (fill) { ctx.closePath(); ctx.fill(); }
+    ctx.stroke();
+  });
+}
+var PLANE_HALF = [[0,-1],[0.07,-0.93],[0.1,-0.75],[0.1,-0.3],[0.92,0.1],[0.94,0.24],[0.1,0.06],[0.08,0.6],[0.36,0.8],[0.36,0.92],[0.06,0.86],[0,0.96]];
+var PLANE = PLANE_HALF.concat(PLANE_HALF.slice(1, -1).reverse().map(function (q) { return [-q[0], q[1]]; }));
+function drawPlane(x, y, rot, size, col) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(rot * D2R); ctx.beginPath();
+  PLANE.forEach(function (q, i) { if (i) ctx.lineTo(q[0] * size, q[1] * size); else ctx.moveTo(q[0] * size, q[1] * size); });
+  ctx.closePath(); ctx.fillStyle = col; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = "rgba(0,0,0,.8)"; ctx.stroke(); ctx.restore();
+}
+
+var lastFrame = Date.now();
+function drawGlobe() {
+  var now = Date.now(), dt = Math.min(0.1, (now - lastFrame) / 1000); lastFrame = now;
+  // camera motion
+  if (view === "scan" && !cam.flying) { cam.lon += dt * 6; cam.tLon = cam.lon; }
+  var dl = ((cam.tLon - cam.lon) % 360 + 540) % 360 - 180;
+  var ease = 1 - Math.pow(0.04, dt);
+  cam.lon += dl * ease; cam.lat += (cam.tLat - cam.lat) * ease;
+  cam.R *= Math.pow(cam.tR / cam.R, ease);
+  var tCx = view !== "scan" && focusId ? (W - INFO_W) / 2 : W / 2;
+  cam.cx += (tCx - cam.cx) * ease; CX = cam.cx;
+  if (Math.abs(dl) < 0.05 && Math.abs(cam.tR / cam.R - 1) < 0.002) cam.flying = false;
+  cam.lon = ((cam.lon + 540) % 360) - 180;
+  sinLat0 = Math.sin(cam.lat * D2R); cosLat0 = Math.cos(cam.lat * D2R);
+  var zoomed = cam.R > globeR() * 1.8, maps = zoomed ? map50() : MAP110;
+
+  ctx.clearRect(0, 0, W, H);
+  // atmosphere + ocean
+  var glow = ctx.createRadialGradient(CX, CY, cam.R * 0.98, CX, CY, cam.R * 1.12);
+  glow.addColorStop(0, "rgba(46,224,122,.16)"); glow.addColorStop(1, "rgba(46,224,122,0)");
+  ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(CX, CY, cam.R * 1.12, 0, Math.PI * 2); ctx.fill();
+  var oc = ctx.createRadialGradient(CX - cam.R * 0.3, CY - cam.R * 0.3, cam.R * 0.1, CX, CY, cam.R);
+  oc.addColorStop(0, "#0d2233"); oc.addColorStop(1, "#06111b");
+  ctx.fillStyle = oc; ctx.beginPath(); ctx.arc(CX, CY, cam.R, 0, Math.PI * 2); ctx.fill();
+  ctx.save(); ctx.beginPath(); ctx.arc(CX, CY, cam.R, 0, Math.PI * 2); ctx.clip();
+
+  // graticule
+  ctx.strokeStyle = "rgba(60,90,110,.25)"; ctx.lineWidth = 1.5;
+  var pt = [0, 0, 0], g, la, lo;
+  for (lo = -180; lo < 180; lo += 30) { ctx.beginPath(); var st = false; for (la = -90; la <= 90; la += 3) { project(lo, la, pt); if (pt[2] < 0) { st = false; continue; } if (!st) { ctx.moveTo(pt[0], pt[1]); st = true; } else ctx.lineTo(pt[0], pt[1]); } ctx.stroke(); }
+  for (la = -60; la <= 60; la += 30) { ctx.beginPath(); st = false; for (lo = -180; lo <= 180; lo += 3) { project(lo, la, pt); if (pt[2] < 0) { st = false; continue; } if (!st) { ctx.moveTo(pt[0], pt[1]); st = true; } else ctx.lineTo(pt[0], pt[1]); } ctx.stroke(); }
+
+  // land + borders
+  ctx.fillStyle = "#14283a"; ctx.strokeStyle = "#2f5a78"; ctx.lineWidth = zoomed ? 2.2 : 1.6; ctx.lineJoin = "round";
+  drawRings(maps.land, true);
+  ctx.strokeStyle = "rgba(70,110,140,.45)"; ctx.lineWidth = zoomed ? 1.6 : 1;
+  drawRings(maps.borders, false);
+
+  // scanning sweep
+  if (view === "scan") {
+    var ang = (now / 3000) % 1 * Math.PI * 2;
+    var sw = ctx.createLinearGradient(CX, CY, CX + Math.cos(ang) * cam.R, CY + Math.sin(ang) * cam.R);
+    ctx.fillStyle = "rgba(46,224,122,.10)";
+    ctx.beginPath(); ctx.moveTo(CX, CY); ctx.arc(CX, CY, cam.R, ang - 0.45, ang); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "rgba(46,224,122,.55)"; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(CX, CY); ctx.lineTo(CX + Math.cos(ang) * cam.R, CY + Math.sin(ang) * cam.R); ctx.stroke();
+  }
+
+  // events
+  var list = visibleEvents(), focus = eventById(focusId);
+  if (focus && focus.trail.length > 1) {
+    ctx.strokeStyle = CODES[focus.squawk].col; ctx.lineWidth = 5; ctx.setLineDash([14, 10]); ctx.beginPath(); st = false;
+    focus.trail.concat([[0, focus.lat, focus.lon]]).forEach(function (p) {
+      project(p[2], p[1], pt); if (pt[2] < 0) { st = false; return; }
+      if (!st) { ctx.moveTo(pt[0], pt[1]); st = true; } else ctx.lineTo(pt[0], pt[1]);
+    });
+    ctx.stroke(); ctx.setLineDash([]);
+  }
+  list.forEach(function (e) {
+    var isF = focus && e.id === focus.id;
+    if (!e.active && !isF) return;
+    project(e.lon, e.lat, pt); if (pt[2] < 0) return;
+    var col = CODES[e.squawk].col, ph = (now % 1500) / 1500;
+    if (e.active) {
+      ctx.strokeStyle = col; ctx.globalAlpha = 1 - ph; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.arc(pt[0], pt[1], 14 + ph * (isF ? 90 : 46), 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1;
+    }
+    if (zoomed || isF) drawPlane(pt[0], pt[1], e.track || 0, isF ? 46 : 24, e.active ? col : "#8a95a0");
+    else { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(pt[0], pt[1], 9, 0, Math.PI * 2); ctx.fill(); }
+    if (isF || zoomed || list.length < 12) {
+      ctx.fillStyle = e.active ? col : "#8a95a0"; ctx.font = (isF ? "bold 40px" : "28px") + " Roboto Mono, monospace";
+      ctx.fillText(e.cs || e.reg || e.hex.toUpperCase(), pt[0] + 30, pt[1] - 20);
+    }
+  });
+  ctx.restore();
+}
+
+/* ============================================================
+   CLOCK, LOOP, LAYOUT
+   ============================================================ */
+function tick() {
+  var d = new Date(), now = d.getTime();
+  function p2(n) { return (n < 10 ? "0" : "") + n; }
+  $("clock").textContent = p2(d.getUTCHours()) + ":" + p2(d.getUTCMinutes()) + ":" + p2(d.getUTCSeconds()) + "Z";
+  $("date").textContent = "UTC · local " + p2(d.getHours()) + ":" + p2(d.getMinutes());
+  if (polling && now - pollStartedAt > 12000) polling = false;        // watchdog
+  if (!polling && now - lastPollAt >= POLL_MS) { lastPollAt = now; poll(); }
+  // alerts: show queued ones one at a time
+  if (view === "alert" && now > alertUntil && !alertQueue.length) backToScan();
+  if (alertQueue.length && (view === "scan" || (view === "alert" && now > alertUntil - ALERT_HOLD_MS + 8000))) {
+    var e = eventById(alertQueue.shift());
+    if (e && settings["c" + e.squawk] && (!settings.airlinesOnly || isAirline(e))) startAlert(e);
+  }
+  if (dirty && now - lastSave > 10000) saveEvents();
+  $("scan").style.display = view === "scan" ? "block" : "none";
+  renderHeader();
+}
+var shift = 0;
+function fit() {
+  var w = document.documentElement.clientWidth || window.innerWidth, h = document.documentElement.clientHeight || window.innerHeight;
+  var s = Math.min(w / 1920, h / 1080);
+  var ox = (w - 1920 * s) / 2 + [0, 3, 3, 0][shift] * s, oy = (h - 1080 * s) / 2 + [0, 0, 3, 3][shift] * s;
+  $("stage").style.transform = "translate(" + ox + "px," + oy + "px) scale(" + s + ")";
+}
+var toastT;
+function toast(t) { var el = $("toast"); el.textContent = t; el.className = "show"; clearTimeout(toastT); toastT = setTimeout(function () { el.className = ""; }, 1800); }
+
+/* ============================================================
+   REMOTE CONTROL + SETTINGS
+   ============================================================ */
+var MENU = [
+  { label: "7700 Emergency", val: function () { return settings.c7700 ? "On" : "Off"; }, change: function () { settings.c7700 = !settings.c7700; } },
+  { label: "7600 Radio failure", val: function () { return settings.c7600 ? "On" : "Off"; }, change: function () { settings.c7600 = !settings.c7600; } },
+  { label: "7500 Hijack code", val: function () { return settings.c7500 ? "On" : "Off"; }, change: function () { settings.c7500 = !settings.c7500; } },
+  { label: "Show", val: function () { return settings.airlinesOnly ? "Airlines only" : "All aircraft"; }, change: function () { settings.airlinesOnly = !settings.airlinesOnly; } },
+  { label: "Alert sound", val: function () { return settings.sound ? "On" : "Off"; }, change: function () { settings.sound = !settings.sound; if (settings.sound) beep(); } },
+  { label: "Zoom to new alerts", val: function () { return settings.autoZoom ? "On" : "Off"; }, change: function () { settings.autoZoom = !settings.autoZoom; } },
+  { label: "Data source", val: function () { return settings.source === "auto" ? "Auto (" + PROVIDERS[provIdx].name + ")" : settings.source; },
+    change: function (n) {
+      var o = ["auto"].concat(PROVIDERS.map(function (p) { return p.name; })), i = o.indexOf(settings.source); if (i < 0) i = 0;
+      settings.source = o[(i + n + o.length) % o.length];
+      var pi = provByName(settings.source); if (pi >= 0) { provIdx = pi; PROVIDERS[pi].restUntil = 0; }
+    } },
+  { label: "Clear history", val: function () { return events.length + " logged"; },
+    change: function () { events = events.filter(function (e) { return e.active; }); selIdx = 0; saveEvents(); toast("History cleared"); } },
+  { label: "Close", val: function () { return ""; }, change: function () { closeMenu(); } }
+];
+function drawMenu() {
+  $("mrows").innerHTML = MENU.map(function (m, i) {
+    return '<div class="m-row' + (i === menuIdx ? " focus" : "") + '"><span>' + m.label + '</span><span class="val">' + esc(m.val()) + '</span></div>';
+  }).join("");
+}
+function openMenu() { menuOpen = true; menuIdx = 0; $("menu").className = "open"; drawMenu(); }
+function closeMenu() { menuOpen = false; $("menu").className = ""; saveSettings(); renderHistory(); renderHeader(); }
+
+window.handleBack = function () {
+  if (menuOpen) { closeMenu(); return true; }
+  if (view !== "scan") { backToScan(); return true; }
+  return false;
+};
+function selectedEvent() { return visibleEvents()[selIdx] || null; }
+
+document.addEventListener("keydown", function (e) {
+  var k = e.keyCode;
+  try { if (audioCtx && audioCtx.state === "suspended") audioCtx.resume(); } catch (x) {}
+  if (menuOpen) {
+    if (k === 38) menuIdx = (menuIdx + MENU.length - 1) % MENU.length;
+    else if (k === 40) menuIdx = (menuIdx + 1) % MENU.length;
+    else if (k === 37) MENU[menuIdx].change(-1);
+    else if (k === 39 || k === 13) MENU[menuIdx].change(1);
+    else if (k === 10009 || k === 27 || k === 8) closeMenu();
+    if (menuOpen) drawMenu();
+    e.preventDefault(); return;
+  }
+  var n = visibleEvents().length;
+  if (k === 38 && n) { selIdx = Math.max(0, selIdx - 1); renderHistory(); if (view !== "scan") focusEvent(selectedEvent()); }
+  else if (k === 40 && n) { selIdx = Math.min(n - 1, selIdx + 1); renderHistory(); if (view !== "scan") focusEvent(selectedEvent()); }
+  else if ((k === 13 || k === 39) && n) { focusEvent(selectedEvent()); }
+  else if (k === 37 || k === 82 || k === 93) openMenu();
+  else if (k === 10009 || k === 27) { if (!window.handleBack()) { try { tizen.application.getCurrentApplication().exit(); } catch (x) {} } }
+  else return;
+  e.preventDefault();
+});
+$("hrows").addEventListener("click", function (ev) {
+  var row = ev.target.closest ? ev.target.closest(".row") : null; if (!row) return;
+  selIdx = +row.getAttribute("data-idx"); renderHistory(); focusEvent(selectedEvent());
+});
+$("globeCard").addEventListener("click", function (ev) { if (ev.target.id === "globe" && view !== "scan") backToScan(); });
+
+/* ============================================================
+   START
+   ============================================================ */
+window.addEventListener("resize", fit);
+fit(); renderHistory(); renderHeader();
+setTimeout(fit, 300); setTimeout(fit, 1500);
+setInterval(tick, 250);
+setInterval(function () { shift = (shift + 1) % 4; fit(); }, 120000);
+setInterval(function () { renderHistory(); if (focusId) renderInfo(); }, 15000);
+(function loop() { drawGlobe(); setTimeout(function () { requestAnimationFrame(loop); }, 33); })();
+</script>
+</body>
+</html>

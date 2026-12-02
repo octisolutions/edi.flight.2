@@ -15,9 +15,25 @@ android {
         versionName "1.${System.getenv('GITHUB_RUN_NUMBER') ?: '0'}"
     }
 
-    // The TV web app lives in /web and is shared with the Samsung build
+    // Two apps from one project:
+    //   flightboard -> EDI FlightBoard (web app in /web, same app id as before so updates install over it)
+    //   squawk      -> Squawk Watch    (web app in /squawk-web)
+    flavorDimensions 'app'
+    productFlavors {
+        flightboard {
+            dimension 'app'
+            applicationId 'uk.edi.flightboard'
+            manifestPlaceholders = [appLabel: 'EDI FlightBoard']
+        }
+        squawk {
+            dimension 'app'
+            applicationId 'uk.edi.squawkwatch'
+            manifestPlaceholders = [appLabel: 'Squawk Watch']
+        }
+    }
     sourceSets {
-        main.assets.srcDirs += ['../../web']
+        flightboard.assets.srcDirs = ['../../web']
+        squawk.assets.srcDirs = ['../../squawk-web']
     }
 
     // Fixed key for personal sideloading, so new builds install over old ones.
