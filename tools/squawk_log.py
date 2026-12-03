@@ -46,6 +46,22 @@ def fetch(code, start_at):
     return None, start_at
 
 
+def diagnose():
+    """One-off format check printed in the Actions log (squawk lists + adsb.fi v3 location search)."""
+    for label, url in [("adsb.fi sqk 7700", "https://opendata.adsb.fi/api/v2/sqk/7700"),
+                       ("adsb.fi v3 point EDI 25nm", "https://opendata.adsb.fi/api/v3/lat/55.95/lon/-3.37/dist/25"),
+                       ("adsb.fi v2 point EDI 25nm", "https://opendata.adsb.fi/api/v2/lat/55.95/lon/-3.37/dist/25")]:
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
+            with urllib.request.urlopen(req, timeout=10) as r:
+                d = json.loads(r.read().decode("utf-8"))
+            lst = d.get("ac") or d.get("aircraft") or []
+            print(f"DIAG {label}: keys={sorted(d.keys())} count={len(lst)} sample_keys={sorted(lst[0].keys())[:25] if lst else []}", flush=True)
+        except Exception as e:  # noqa: BLE001
+            print(f"DIAG {label}: {e}", flush=True)
+        time.sleep(1.2)
+
+
 def update(events, code, aircraft, t):
     seen = set()
     for a in aircraft:
@@ -90,6 +106,8 @@ def update(events, code, aircraft, t):
 
 def main():
     path, seconds = sys.argv[1], int(sys.argv[2])
+    if os.environ.get("SQUAWK_DIAG"):
+        diagnose()
     try:
         with open(path) as f:
             log = json.load(f)
@@ -98,7 +116,8 @@ def main():
     events = log.get("events", [])
     active = {}                     # code -> set of hex seen in the latest successful poll
     start = time.time()
-    prov = 0
+    # start with the source that worked last run (GitHub's servers can't reach every provider)
+    prov = next((i for i, p in enumerate(PROVIDERS) if p[0] == log.get("source")), 0)
     polls = ok = 0
     cursor = 0
     while time.time() - start < seconds:

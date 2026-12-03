@@ -7,6 +7,11 @@ on:
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
+    inputs:
+      diagnose:
+        description: "Print data-source format checks in the log"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -32,6 +37,8 @@ jobs:
 
       - name: Poll for 4 minutes
         run: python3 src/tools/squawk_log.py data/squawks.json 240
+        env:
+          SQUAWK_DIAG: ${{ inputs.diagnose && '1' || '' }}
 
       - name: Publish log
         run: |
