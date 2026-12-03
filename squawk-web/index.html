@@ -124,7 +124,7 @@
   </header>
 
   <div class="card" id="hist">
-    <div class="h-head"><span class="t">Emergency history</span><span class="n" id="hcount"></span></div>
+    <div class="h-head"><span class="t">Last 24 hours</span><span class="n" id="hcount"></span></div>
     <div id="hrows"></div>
     <div class="h-foot"><b>▲▼</b> choose · <b>OK</b> details · <b>◀</b> settings · <b>Back</b> globe</div>
   </div>
@@ -174,7 +174,12 @@ var NEWS_URL = "https://news.google.com/rss/search?q={q}&hl=en-GB&gl=GB&ceid=GB:
 var CORS_PROXY = "";   // only for Samsung/browser use, same as FlightBoard
 var POLL_MS = 2500;    // one request every 2.5 s, cycling the three codes (each code every ~7.5 s)
 var ALERT_HOLD_MS = 35000;
-var MAX_EVENTS = 150;
+var MAX_EVENTS = 400;                 // safety cap; the real limit is the 24-hour window
+var WINDOW_MS = 24 * 3600 * 1000;     // rolling history window
+// Rolling 24 h log recorded every few minutes by GitHub (tools/squawk_log.py), loaded on launch
+var HISTORY_URL = "https://raw.githubusercontent.com/octisolutions/edi.flight.2/squawk-data/squawks.json";
+var HISTORY_EVERY_MS = 5 * 60000;
+var historyUpdated = 0, historyLoadedAt = 0, historyFailed = false, historyDone = false;
 
 var AIRLINES = {
   EZY:"easyJet", EJU:"easyJet Europe", EZS:"easyJet Switzerland", BAW:"British Airways", SHT:"British Airways", CFE:"BA CityFlyer",
@@ -231,9 +236,59 @@ function loadEvents() {
   try {
     var e = JSON.parse(localStorage.getItem("sqw-events") || "[]");
     e.forEach(function (x) { x.active = false; x.miss = 0; });   // nothing is "live" until we see it again
-    return e;
+    return e.filter(function (x) { return Date.now() - x.lastSeen < WINDOW_MS; });
   } catch (er) { return []; }
 }
+function pruneOld() {
+  var n = events.length, now = Date.now();
+  events = events.filter(function (e) { return e.active || now - e.lastSeen < WINDOW_MS; });
+  if (focusId && !eventById(focusId)) backToScan();
+  if (events.length !== n) { dirty = true; renderHistory(); }
+}
+
+/* ---------- 24 h log from GitHub ---------- */
+function loadHistory() {
+  getJSON(HISTORY_URL + "?m=" + Math.floor(Date.now() / 60000)).then(function (log) {
+    historyFailed = false; historyLoadedAt = Date.now(); historyDone = true;
+    if (!log || !log.events) return;
+    historyUpdated = log.updated || 0;
+    var added = 0;
+    log.events.forEach(function (r) {
+      if (!r.hex || !r.squawk || Date.now() - r.lastSeen >= WINDOW_MS) return;
+      var l = null;
+      for (var i = 0; i < events.length; i++) {
+        var e = events[i];
+        if (e.hex === r.hex && e.squawk === r.squawk &&
+            r.firstSeen <= e.lastSeen + 30 * 60000 && e.firstSeen <= r.lastSeen + 30 * 60000) { l = e; break; }
+      }
+      if (!l) {
+        r.miss = 0; r.quiet = true;
+        r.active = !!r.active && Date.now() - r.lastSeen < 10 * 60000;   // live polling confirms within seconds
+        r.trail = r.trail || [];
+        if (r.startAlt === undefined) r.startAlt = null;
+        if (r.startTrack === undefined) r.startTrack = null;
+        events.push(r); added++;
+        if (r.cs) lookupRoute(r.cs);
+        return;
+      }
+      // same event seen both by the TV and by the logger: combine
+      if (r.firstSeen < l.firstSeen) { l.firstSeen = r.firstSeen; if (r.startAlt !== null && r.startAlt !== undefined) l.startAlt = r.startAlt; if (r.startTrack !== null && r.startTrack !== undefined) l.startTrack = r.startTrack; }
+      if (r.lastSeen > l.lastSeen && !l.active) {
+        ["lastSeen", "lat", "lon", "alt", "gs", "track", "vr", "ground"].forEach(function (k) { if (r[k] !== undefined) l[k] = r[k]; });
+      }
+      ["cs", "reg", "type", "emergency", "mil", "ownOp"].forEach(function (k) { if (!l[k] && r[k]) l[k] = r[k]; });
+      if (r.minAlt !== undefined && (l.minAlt === undefined || r.minAlt < l.minAlt)) l.minAlt = r.minAlt;
+      var seenT = {}; l.trail.forEach(function (p) { seenT[Math.round(p[0] / 30000)] = 1; });
+      (r.trail || []).forEach(function (p) { if (!seenT[Math.round(p[0] / 30000)]) l.trail.push(p); });
+      l.trail.sort(function (a, b) { return a[0] - b[0]; });
+      if (l.trail.length > 120) l.trail = l.trail.slice(-120);
+    });
+    pruneOld(); dirty = true;
+    renderHistory(); renderHeader();
+    if (added) console.log("loaded " + added + " events from 24 h log");
+  }).catch(function (e) { historyFailed = true; historyDone = true; console.log("24 h log unavailable", e); });
+}
+
 function saveEvents() {
   try {
     events.sort(function (a, b) { return b.lastSeen - a.lastSeen; });
@@ -361,7 +416,7 @@ function processCode(code, arr) {
     if (!e) {
       isNew = true;
       e = { id: a.hex + "-" + code + "-" + now, hex: a.hex, squawk: code, firstSeen: now, trail: [], active: true, miss: 0,
-            startAlt: null, startTrack: null, quiet: !firstPollDone[code] };
+            startAlt: null, startTrack: null, quiet: !firstPollDone[code] || !historyDone };
       events.unshift(e);
     }
     var ground = a.alt_baro === "ground";
@@ -516,15 +571,17 @@ function renderHeader() {
   $("subtitle").textContent = ok
     ? "Scanning worldwide · " + enabledCodes().join(" · ") + " · " + act + " active · via " + PROVIDERS[provIdx].name
     : (lastError ? "Can't reach flight data (" + lastError + ") · retrying…" : "Connecting…");
-  $("scanSub").textContent = ok ? "Last check " + Math.max(0, Math.round((Date.now() - lastOkAt) / 1000)) + "s ago · " +
+  var logTxt = historyUpdated ? " · 24 h log " + ago(historyUpdated).replace(" ago", "") + " old" : historyFailed ? " · 24 h log unavailable" : "";
+  $("scanSub").textContent = ok ? "Last check " + Math.max(0, Math.round((Date.now() - lastOkAt) / 1000)) + "s ago" + logTxt + " · " +
     (act ? act + " aircraft squawking now" : "no emergency squawks right now") : "Waiting for data…";
 }
 function renderHistory() {
   var list = visibleEvents();
   if (selIdx >= list.length) selIdx = Math.max(0, list.length - 1);
-  $("hcount").textContent = list.length ? list.length + " logged" : "";
+  $("hcount").textContent = list.length + (list.length === 1 ? " event" : " events");
   if (!list.length) {
-    $("hrows").innerHTML = '<div class="h-empty">No emergency squawks logged yet.<br>New 7700, 7600 and 7500 codes will appear here as they happen anywhere in the world.</div>';
+    $("hrows").innerHTML = '<div class="h-empty">' + (historyLoadedAt && !historyFailed ? "No emergency squawks in the last 24 hours." : "Loading the last 24 hours…") +
+      '<br>New 7700, 7600 and 7500 codes will appear here as they happen anywhere in the world.</div>';
     return;
   }
   var start = Math.max(0, Math.min(selIdx - 3, list.length - 8));
@@ -819,6 +876,7 @@ function tick() {
     if (e && settings["c" + e.squawk] && (!settings.airlinesOnly || isAirline(e))) startAlert(e);
   }
   if (dirty && now - lastSave > 10000) saveEvents();
+  if (now - historyLoadedAt >= HISTORY_EVERY_MS) { historyLoadedAt = now; loadHistory(); }
   $("scan").style.display = view === "scan" ? "block" : "none";
   renderHeader();
 }
@@ -902,7 +960,7 @@ fit(); renderHistory(); renderHeader();
 setTimeout(fit, 300); setTimeout(fit, 1500);
 setInterval(tick, 250);
 setInterval(function () { shift = (shift + 1) % 4; fit(); }, 120000);
-setInterval(function () { renderHistory(); if (focusId) renderInfo(); }, 15000);
+setInterval(function () { pruneOld(); renderHistory(); if (focusId) renderInfo(); }, 15000);
 (function loop() { drawGlobe(); setTimeout(function () { requestAnimationFrame(loop); }, 33); })();
 </script>
 </body>

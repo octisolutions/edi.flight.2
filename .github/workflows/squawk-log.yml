@@ -1,0 +1,43 @@
+name: Squawk log (rolling 24 h)
+
+# Records worldwide 7700 / 7600 / 7500 squawks every few minutes into a rolling
+# 24-hour log on the `squawk-data` branch, which Squawk Watch loads on launch:
+# https://raw.githubusercontent.com/<you>/<repo>/squawk-data/squawks.json
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: squawk-log
+  cancel-in-progress: false
+
+jobs:
+  log:
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: src
+          sparse-checkout: tools
+
+      - name: Fetch current log
+        run: |
+          git clone -q --depth 1 --branch squawk-data "https://github.com/${{ github.repository }}" data 2>/dev/null || mkdir -p data
+
+      - name: Poll for 4 minutes
+        run: python3 src/tools/squawk_log.py data/squawks.json 240
+
+      - name: Publish log
+        run: |
+          cd data
+          rm -rf .git
+          git init -q -b squawk-data
+          git add squawks.json
+          git -c user.name="squawk-log" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Rolling 24 h squawk log"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" squawk-data
