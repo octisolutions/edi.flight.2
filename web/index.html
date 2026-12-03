@@ -267,7 +267,7 @@ var ALT_CAPS = [10000, 20000, 45000, 99999];
 var PROVIDERS = [
   { name: "adsb.lol",       point: "https://api.adsb.lol/v2/point/{lat}/{lon}/{r}",              sqk: "https://api.adsb.lol/v2/sqk/7700",        restUntil: 0, fails: 0 },
   { name: "airplanes.live", point: "https://api.airplanes.live/v2/point/{lat}/{lon}/{r}",        sqk: "https://api.airplanes.live/v2/squawk/7700", restUntil: 0, fails: 0 },
-  { name: "adsb.fi",        point: "https://opendata.adsb.fi/api/v2/lat/{lat}/lon/{lon}/dist/{r}", sqk: "https://opendata.adsb.fi/api/v2/sqk/7700", restUntil: 0, fails: 0 }
+  { name: "adsb.fi",        point: "https://opendata.adsb.fi/api/v3/lat/{lat}/lon/{lon}/dist/{r}", sqk: "https://opendata.adsb.fi/api/v2/sqk/7700", restUntil: 0, fails: 0 }
 ];
 var provIdx = 0, lastOkAt = 0, lastError = "", fetchStartedAt = 0;
 function provByName(n) { for (var i = 0; i < PROVIDERS.length; i++) if (PROVIDERS[i].name === n) return i; return -1; }
