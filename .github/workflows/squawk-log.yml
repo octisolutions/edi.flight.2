@@ -1,7 +1,9 @@
 name: Squawk log (rolling 24 h)
 
-# Records worldwide 7700 / 7600 / 7500 squawks every few minutes into a rolling
-# 24-hour log on the `squawk-data` branch, which Squawk Watch loads on launch:
+# Records worldwide 7700 / 7600 / 7500 squawks into a rolling 24-hour log on the
+# `squawk-data` branch, which Squawk Watch loads on launch. Each run records for
+# ~5 h and publishes every 5 min; GitHub's schedule (often delayed) queues the next
+# run, which starts as soon as the current one ends, so coverage is near-continuous:
 # https://raw.githubusercontent.com/<you>/<repo>/squawk-data/squawks.json
 on:
   schedule:
@@ -23,7 +25,7 @@ concurrency:
 jobs:
   log:
     runs-on: ubuntu-latest
-    timeout-minutes: 9
+    timeout-minutes: 340
     steps:
       - uses: actions/checkout@v4
         with:
@@ -35,16 +37,9 @@ jobs:
         run: |
           git clone -q --depth 1 --branch squawk-data "https://github.com/${{ github.repository }}" data 2>/dev/null || mkdir -p data
 
-      - name: Poll for 4 minutes
-        run: python3 src/tools/squawk_log.py data/squawks.json 240
+      - name: Record for ~5 hours (publishes every 5 minutes)
+        run: python3 src/tools/squawk_log.py data/squawks.json 19200
         env:
           SQUAWK_DIAG: ${{ inputs.diagnose && '1' || '' }}
-
-      - name: Publish log
-        run: |
-          cd data
-          rm -rf .git
-          git init -q -b squawk-data
-          git add squawks.json
-          git -c user.name="squawk-log" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Rolling 24 h squawk log"
-          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" squawk-data
+          PUBLISH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

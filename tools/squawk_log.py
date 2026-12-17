@@ -2,13 +2,13 @@
 """
 Rolling 24-hour log of emergency squawks (7700 / 7600 / 7500) worldwide.
 
-Run by .github/workflows/squawk-log.yml every 5 minutes. Each run polls for a few
-minutes (one request every ~10 s), updates the log and drops anything older than
-24 hours. Squawk Watch downloads the result on launch.
+Run by .github/workflows/squawk-log.yml. Each run polls for up to ~5 hours (one
+request every ~10 s), publishes the log to the `squawk-data` branch every 5 minutes,
+and drops anything older than 24 hours. Squawk Watch downloads the result on launch.
 
 Usage: squawk_log.py <log.json> <seconds_to_poll>
 """
-import json, os, sys, time, urllib.request
+import json, os, shutil, subprocess, sys, tempfile, time, urllib.request
 
 CODES = ["7700", "7600", "7500"]
 PROVIDERS = [
@@ -104,6 +104,42 @@ def update(events, code, aircraft, t):
     return seen
 
 
+PUBLISH_EVERY_S = int(os.environ.get("SQUAWK_PUBLISH_S", "300"))
+
+
+def save(path, events, active, prov, polls, ok):
+    t = now_ms()
+    events[:] = [e for e in events if t - e["lastSeen"] < WINDOW_MS]
+    for e in events:
+        e["active"] = e["hex"] in active.get(e["squawk"], set()) and t - e["lastSeen"] < 5 * 60 * 1000
+    events.sort(key=lambda e: e["lastSeen"], reverse=True)
+    log = {"updated": t, "source": PROVIDERS[prov][0], "polls": polls, "ok": ok, "events": events}
+    with open(path, "w") as f:
+        json.dump(log, f, separators=(",", ":"))
+    print(f"saved: polls {polls} ok {ok} via {PROVIDERS[prov][0]}; {len(events)} events in last 24 h "
+          f"({sum(1 for e in events if e['active'])} active)", flush=True)
+
+
+def publish(path):
+    """Force-push the log as a single commit on the squawk-data branch (needs PUBLISH_REPO + GH_TOKEN)."""
+    repo, token = os.environ.get("PUBLISH_REPO"), os.environ.get("GH_TOKEN")
+    if not repo or not token:
+        return
+    d = tempfile.mkdtemp()
+    try:
+        shutil.copy(path, os.path.join(d, "squawks.json"))
+        git = ["git", "-C", d, "-c", "user.name=squawk-log",
+               "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com"]
+        subprocess.run(git + ["init", "-q", "-b", "squawk-data"], check=True)
+        subprocess.run(git + ["add", "squawks.json"], check=True)
+        subprocess.run(git + ["commit", "-qm", "Rolling 24 h squawk log"], check=True)
+        r = subprocess.run(git + ["push", "-qf", f"https://x-access-token:{token}@github.com/{repo}", "squawk-data"],
+                           capture_output=True, text=True)
+        print("published" if r.returncode == 0 else "publish failed (will retry next time)", flush=True)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
 def main():
     path, seconds = sys.argv[1], int(sys.argv[2])
     if os.environ.get("SQUAWK_DIAG"):
@@ -120,6 +156,7 @@ def main():
     prov = next((i for i, p in enumerate(PROVIDERS) if p[0] == log.get("source")), 0)
     polls = ok = 0
     cursor = 0
+    last_pub = time.time()
     while time.time() - start < seconds:
         code = CODES[cursor % len(CODES)]
         cursor += 1
@@ -128,20 +165,16 @@ def main():
         if aircraft is not None:
             ok += 1
             active[code] = update(events, code, aircraft, now_ms())
+        if time.time() - last_pub >= PUBLISH_EVERY_S and ok:
+            save(path, events, active, prov, polls, ok)
+            publish(path)
+            last_pub = time.time()
         time.sleep(POLL_EVERY_S)
 
-    t = now_ms()
-    events = [e for e in events if t - e["lastSeen"] < WINDOW_MS]
-    for e in events:
-        e["active"] = e["hex"] in active.get(e["squawk"], set()) and t - e["lastSeen"] < 5 * 60 * 1000
-    events.sort(key=lambda e: e["lastSeen"], reverse=True)
-    log = {"updated": t, "source": PROVIDERS[prov][0], "polls": polls, "ok": ok, "events": events}
-    with open(path, "w") as f:
-        json.dump(log, f, separators=(",", ":"))
-    print(f"polls {polls} ok {ok} via {PROVIDERS[prov][0]}; {len(events)} events in last 24 h "
-          f"({sum(1 for e in events if e['active'])} active)", flush=True)
+    save(path, events, active, prov, polls, ok)
     if ok == 0:
         sys.exit("No data source reachable this run")
+    publish(path)
 
 
 if __name__ == "__main__":
