@@ -1,0 +1,814 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Santa Tracker</title>
+<link rel="stylesheet" href="leaflet.css">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b2340; font-family: "Helvetica Neue", Roboto, Arial, sans-serif; color: #fff; }
+  #map { position: fixed; left: 0; top: 0; right: 0; bottom: 0; background: transparent; z-index: 300; }
+  #map.tiles { background: #d4dadc; }
+  #map.tiles.night { background: #222; }
+  #fallback { position: fixed; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; z-index: 250; background: #0b2340; }
+  #map .leaflet-pane.leaflet-marker-pane, #map .leaflet-pane.leaflet-overlay-pane { z-index: 400; }
+  #snow { position: fixed; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; z-index: 600; }
+  .leaflet-control-attribution { font-size: 9px !important; background: rgba(255,255,255,.75) !important; color: #333 !important; }
+  .leaflet-control-attribution a { color: #444 !important; }
+
+  /* the sleigh */
+  .sleigh-icon { background: none; border: none; }
+  .sl { position: relative; width: 210px; height: 120px; }
+  .sl .halo { position: absolute; left: 15px; top: 5px; width: 180px; height: 110px; border-radius: 50%;
+    background: radial-gradient(closest-side, rgba(255,230,140,.55), rgba(255,230,140,0)); }
+  .sl .body { position: absolute; left: 0; top: 18px; width: 210px; height: 92px; animation: bob 2.4s ease-in-out infinite; }
+  .sl.w .body svg { transform: scaleX(-1); }
+  .sl svg { width: 210px; height: 92px; display: block; }
+  .sl .tag { position: absolute; left: 50%; top: -14px; transform: translateX(-50%); white-space: nowrap; font: bold 13px/1 Arial, sans-serif;
+    background: #c8102e; color: #fff; border: 2px solid #ffd34d; border-radius: 12px; padding: 4px 10px; box-shadow: 0 2px 6px rgba(0,0,0,.4); }
+  .sl.small { transform: scale(.55); }
+  @keyframes bob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+  .helper-icon { background: none; border: none; }
+  .helper { font: bold 12px Arial; color: #fff; white-space: nowrap; }
+  .helper svg { width: 28px; height: 28px; vertical-align: middle; }
+
+  /* 1920x1080 stage, scaled to the screen */
+  #stage { position: fixed; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; pointer-events: none; z-index: 700; }
+  #stage .click { pointer-events: auto; cursor: pointer; }
+  #top { position: absolute; left: 0; top: 0; width: 1920px; height: 112px;
+    background: linear-gradient(180deg, #b30d26 0%, #8a0a1d 100%); box-shadow: 0 6px 18px rgba(0,0,0,.45); }
+  #top:after { content: ""; position: absolute; left: 0; right: 0; bottom: -12px; height: 12px;
+    background: repeating-linear-gradient(-45deg, #fff 0 18px, #d6112f 18px 36px); }
+  #logo { position: absolute; left: 44px; top: 14px; display: flex; align-items: center; }
+  #logo svg { width: 84px; height: 84px; }
+  #logo h1 { margin: 0 0 0 16px; font: 800 58px/1 Georgia, "Noto Serif", serif; letter-spacing: 2px; color: #ffe08a;
+    text-shadow: 0 3px 0 #6a0614, 0 0 18px rgba(255,214,102,.5); }
+  #logo .sub { margin-left: 18px; font: 600 24px/1.25 Arial, sans-serif; color: #ffd9de; }
+  #clocks { position: absolute; right: 44px; top: 20px; display: flex; gap: 34px; text-align: right; }
+  .clk .l { font: 600 18px Arial; color: #ffc9d0; text-transform: uppercase; letter-spacing: 1px; }
+  .clk .v { font: 700 44px/1.1 Arial; color: #fff; font-variant-numeric: tabular-nums; }
+  #mode { align-self: center; font: 800 22px Arial; padding: 10px 18px; border-radius: 26px; background: #ffd34d; color: #7a0718; letter-spacing: 1px; }
+  #mode.live { background: #1f9d55; color: #fff; }
+  #mode.live:before { content: "● "; color: #b6ffcf; }
+
+  /* FR24-style info card */
+  #card { position: absolute; left: 40px; top: 150px; width: 560px; background: rgba(255,255,255,.97); color: #222; border-radius: 18px;
+    box-shadow: 0 10px 30px rgba(0,0,0,.45); overflow: hidden; }
+  #card .hd { background: linear-gradient(135deg, #d6112f, #9c0b21); padding: 18px 22px 16px; position: relative; color: #fff; }
+  #card .hd .cs { font: 800 46px/1 Arial; letter-spacing: 1px; }
+  #card .hd .reg { margin-top: 6px; font: 600 22px Arial; color: #ffd9de; }
+  #card .hd .holly { position: absolute; right: 16px; top: 12px; width: 96px; height: 96px; }
+  #card .route { display: flex; align-items: center; padding: 16px 22px 10px; }
+  #card .ap { width: 150px; }
+  #card .ap .c { font: 800 40px/1 Arial; color: #b30d26; }
+  #card .ap .n { font: 600 18px Arial; color: #555; margin-top: 4px; }
+  #card .ap.r { text-align: right; }
+  #card .mid { flex: 1; padding: 0 12px; }
+  #card .bar { height: 10px; border-radius: 5px; background: #f1d7db; position: relative; }
+  #card .bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 5px; background: linear-gradient(90deg, #d6112f, #ffb300); }
+  #card .bar b { position: absolute; top: -13px; width: 36px; height: 36px; margin-left: -18px; }
+  #card .bar b svg { width: 36px; height: 36px; }
+  #card .status { text-align: center; margin-top: 12px; font: 700 20px Arial; color: #1f7a45; }
+  #card .grid { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid #eee; }
+  #card .f { padding: 11px 22px; border-bottom: 1px solid #eee; }
+  #card .f:nth-child(odd) { border-right: 1px solid #eee; }
+  #card .f.full { grid-column: 1 / 3; border-right: none; }
+  #card .f .l { font: 600 15px Arial; color: #888; text-transform: uppercase; letter-spacing: .8px; }
+  #card .f .v { font: 700 26px/1.25 Arial; color: #222; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #card .f .v small { font-size: 19px; color: #666; font-weight: 600; }
+  #card .f.full .v { white-space: normal; font-size: 25px; }
+  #card .f .v.red { color: #b30d26; }
+  #card .helpers { padding: 12px 22px; font: 600 18px Arial; color: #555; background: #fff8e1; }
+  #card .helpers b { color: #b30d26; }
+
+  /* your town */
+  #home { position: absolute; right: 40px; bottom: 54px; width: 560px; background: linear-gradient(135deg, #0f5132, #0b3d26);
+    border: 3px solid #ffd34d; border-radius: 18px; padding: 18px 24px; box-shadow: 0 10px 30px rgba(0,0,0,.45); }
+  #home .l { font: 700 18px Arial; color: #b8f5cf; text-transform: uppercase; letter-spacing: 1px; }
+  #home .t { font: 800 34px/1.2 Arial; color: #fff; margin-top: 6px; }
+  #home .s { font: 600 22px/1.3 Arial; color: #ffe08a; margin-top: 4px; }
+
+  #keys { position: absolute; left: 40px; bottom: 22px; display: flex; gap: 12px; }
+  #keys div { font: 700 19px Arial; background: rgba(120,8,26,.92); border: 2px solid #ffd34d; color: #fff; padding: 9px 16px; border-radius: 22px; }
+  #keys span { color: #ffd34d; }
+
+  #pre { position: absolute; left: 640px; top: 150px; right: 640px; text-align: center; display: none; }
+  #pre .box { display: inline-block; background: rgba(140,10,30,.94); border: 3px solid #ffd34d; border-radius: 20px; padding: 22px 40px; box-shadow: 0 10px 30px rgba(0,0,0,.45); }
+  #pre .l { font: 700 22px Arial; color: #ffd9de; text-transform: uppercase; letter-spacing: 2px; }
+  #pre .cd { font: 800 76px/1.1 Arial; color: #fff; font-variant-numeric: tabular-nums; }
+  #pre .msg { font: 600 24px Arial; color: #ffe08a; margin-top: 6px; }
+
+  #menu { position: absolute; left: 640px; top: 170px; width: 640px; background: rgba(255,255,255,.98); color: #222; border-radius: 18px;
+    box-shadow: 0 10px 40px rgba(0,0,0,.6); overflow: hidden; display: none; pointer-events: auto; }
+  #menu h2 { margin: 0; padding: 18px 26px; background: #b30d26; color: #fff; font: 800 30px Arial; }
+  #menu .it { display: flex; justify-content: space-between; padding: 16px 26px; font: 600 26px Arial; border-bottom: 1px solid #eee; cursor: pointer; }
+  #menu .it .v { color: #b30d26; font-weight: 800; }
+  #menu .it.sel { background: #ffe9a8; }
+  #menu .ft { padding: 12px 26px; font: 600 18px Arial; color: #777; }
+  #toast { position: absolute; left: 50%; top: 160px; transform: translateX(-50%); background: rgba(0,0,0,.8); color: #fff; font: 700 28px Arial;
+    padding: 14px 28px; border-radius: 30px; opacity: 0; transition: opacity .3s; }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<canvas id="fallback"></canvas>
+<canvas id="snow"></canvas>
+
+<div id="stage">
+  <div id="top">
+    <div id="logo">
+      <svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#fff" opacity=".12"/>
+        <path d="M22 62 Q22 30 52 26 Q78 24 84 50 L74 54 Q68 38 52 40 Q34 42 34 62 Z" fill="#e8132f" stroke="#fff" stroke-width="2"/>
+        <rect x="16" y="60" width="62" height="14" rx="7" fill="#fff"/><circle cx="82" cy="56" r="9" fill="#fff"/></svg>
+      <div><h1>SANTA TRACKER</h1></div>
+      <div class="sub" id="sub">Christmas Eve<br>Sleigh flight SANTA1</div>
+    </div>
+    <div id="clocks">
+      <div id="mode" class="live">LIVE</div>
+      <div class="clk"><div class="l">Your time</div><div class="v" id="clkL">--:--</div></div>
+      <div class="clk"><div class="l">UTC</div><div class="v" id="clkU">--:--</div></div>
+    </div>
+  </div>
+
+  <div id="card">
+    <div class="hd">
+      <div class="cs">SANTA1</div>
+      <div class="reg">HOHOHO · North Pole Air · Sleigh</div>
+      <svg class="holly" viewBox="0 0 100 100">
+        <path d="M50 52 C36 30 14 34 8 44 C18 44 20 54 16 60 C30 58 40 62 50 52 Z" fill="#1d8a4a" stroke="#0e5a2e" stroke-width="2"/>
+        <path d="M50 52 C64 30 86 34 92 44 C82 44 80 54 84 60 C70 58 60 62 50 52 Z" fill="#23a057" stroke="#0e5a2e" stroke-width="2"/>
+        <circle cx="44" cy="56" r="8" fill="#e8132f" stroke="#7a0718" stroke-width="2"/><circle cx="56" cy="58" r="8" fill="#e8132f" stroke="#7a0718" stroke-width="2"/>
+        <circle cx="50" cy="47" r="8" fill="#ff2b45" stroke="#7a0718" stroke-width="2"/><circle cx="47" cy="44" r="2.5" fill="#fff" opacity=".8"/></svg>
+    </div>
+    <div class="route">
+      <div class="ap"><div class="c">XMS</div><div class="n">North Pole</div></div>
+      <div class="mid"><div class="bar"><i id="prog"></i><b id="progB"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="18" fill="#fff" stroke="#d6112f" stroke-width="3"/><text x="20" y="27" text-anchor="middle" font-size="20" font-weight="bold" fill="#d6112f" font-family="Arial">S</text></svg></b></div>
+        <div class="status" id="status">Pre-flight checks</div></div>
+      <div class="ap r"><div class="c">XMS</div><div class="n">North Pole</div></div>
+    </div>
+    <div class="grid">
+      <div class="f"><div class="l">Altitude</div><div class="v" id="alt">60,000 <small>ft</small></div></div>
+      <div class="f"><div class="l">Ground speed</div><div class="v" id="spd">0 <small>mph</small></div></div>
+      <div class="f full"><div class="l">Now over</div><div class="v red" id="over">The North Pole</div></div>
+      <div class="f"><div class="l">Last stop</div><div class="v" id="last">—</div></div>
+      <div class="f"><div class="l">Next stop</div><div class="v" id="next">—</div></div>
+      <div class="f"><div class="l">Presents delivered</div><div class="v" id="gifts">0</div></div>
+      <div class="f"><div class="l">Mince pies eaten</div><div class="v" id="pies">0</div></div>
+      <div class="f"><div class="l">Distance flown</div><div class="v" id="dist">0 <small>miles</small></div></div>
+      <div class="f"><div class="l">Heading</div><div class="v" id="hdg">—</div></div>
+      <div class="f"><div class="l">Aircraft</div><div class="v">Reindeer sleigh <small>SLEI</small></div></div>
+      <div class="f"><div class="l">Engines</div><div class="v">9 reindeer</div></div>
+    </div>
+    <div class="helpers" id="helpers">Santa's helpers: checking live flights…</div>
+  </div>
+
+  <div id="pre"><div class="box"><div class="l" id="preL">Santa departs in</div><div class="cd" id="cd">--:--:--</div><div class="msg" id="preMsg">Loading the sleigh…</div></div></div>
+
+  <div id="home">
+    <div class="l" id="homeL">Santa's visit to Edinburgh</div>
+    <div class="t" id="homeT">—</div>
+    <div class="s" id="homeS">—</div>
+  </div>
+
+  <div id="keys">
+    <div class="click" data-key="38"><span>▲▼</span> Zoom</div>
+    <div class="click" data-key="39"><span>▶</span> <b id="viewK">Whole route</b></div>
+    <div class="click" data-key="13"><span>OK</span> <b id="prevK">Preview the journey</b></div>
+    <div class="click" data-key="37"><span>◀</span> Settings</div>
+  </div>
+
+  <div id="menu"><h2>Settings</h2><div id="items"></div><div class="ft">▲▼ choose · ◀▶ change · Back to close</div></div>
+  <div id="toast"></div>
+</div>
+
+<script src="leaflet.js"></script>
+<script src="route.js"></script>
+<script>
+"use strict";
+var $ = function (id) { return document.getElementById(id); };
+var D2R = Math.PI / 180, R2D = 180 / Math.PI, EARTH_KM = 6371;
+
+/* ============================================================
+   SETTINGS
+   ============================================================ */
+var settings = { home: "Edinburgh|Scotland", map: "day", snow: true, bells: true, helpers: true, speed: 120, zoom: 10 };
+try { var sv = JSON.parse(localStorage.getItem("santa-settings") || "{}"); for (var k in sv) if (k in settings) settings[k] = sv[k]; } catch (e) {}
+function save() { try { localStorage.setItem("santa-settings", JSON.stringify(settings)); } catch (e) {} }
+var ZOOMS = [3, 5, 7, 9, 10, 11, 12];
+var SPEEDS = [30, 60, 120, 300, 600, 1200];
+
+/* ============================================================
+   ROUTE + TIMETABLE
+   ============================================================ */
+var POLE = { name: "North Pole", country: "", lat: 84.0, lon: 0, off: 0 };   // 84°N: as far north as web maps go
+var STOPS = [], route = [];
+(function build() {
+  var src = window.SANTA_STOPS, prevLon = null;
+  for (var i = 0; i < src.length; i++) {
+    var s = { name: src[i][0], country: src[i][1], lat: src[i][2], lon: src[i][3], off: src[i][4], idx: i };
+    // unwrap longitude so the route runs continuously westwards (no jump at the date line)
+    var u = s.lon;
+    if (prevLon === null) u = s.lon + 360;
+    else { while (u - prevLon > 180) u -= 360; while (prevLon - u > 180) u += 360; }
+    s.ulon = u; prevLon = u; STOPS.push(s);
+  }
+  POLE.ulon = STOPS[0].ulon;
+})();
+var TRIP = {};
+function timetable(year) {
+  var mid = Date.UTC(year, 11, 25), bands = {}, i;
+  for (i = 0; i < STOPS.length; i++) { var o = STOPS[i].off; (bands[o] = bands[o] || []).push(STOPS[i]); }
+  for (var o2 in bands) {
+    var b = bands[o2];
+    for (i = 0; i < b.length; i++) b[i].t = mid - (+o2) * 3600e3 + (i / b.length) * 58 * 60e3;
+  }
+  // cumulative distances
+  var d = 0;
+  for (i = 0; i < STOPS.length; i++) {
+    if (i === 0) d = gcKm(POLE, STOPS[0]); else d += gcKm(STOPS[i - 1], STOPS[i]);
+    STOPS[i].cum = d;
+  }
+  TRIP = { year: year, depart: STOPS[0].t - 45 * 60e3, home: STOPS[STOPS.length - 1].t + 45 * 60e3,
+           outKm: gcKm(POLE, STOPS[0]), totalKm: d + gcKm(STOPS[STOPS.length - 1], POLE) };
+}
+function gcKm(a, b) {
+  var p1 = a.lat * D2R, p2 = b.lat * D2R, dl = (b.lon - a.lon) * D2R;
+  var h = Math.sin((p2 - p1) / 2), g = Math.sin(dl / 2);
+  return 2 * EARTH_KM * Math.asin(Math.min(1, Math.sqrt(h * h + Math.cos(p1) * Math.cos(p2) * g * g)));
+}
+function bearing(a, b) {
+  var p1 = a.lat * D2R, p2 = b.lat * D2R, dl = (b.lon - a.lon) * D2R;
+  return (Math.atan2(Math.sin(dl) * Math.cos(p2), Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl)) * R2D + 360) % 360;
+}
+// great-circle point between a and b (f = 0..1), longitude kept near the unwrapped track
+function slerp(a, b, f) {
+  var p1 = a.lat * D2R, l1 = a.lon * D2R, p2 = b.lat * D2R, l2 = b.lon * D2R;
+  var x1 = Math.cos(p1) * Math.cos(l1), y1 = Math.cos(p1) * Math.sin(l1), z1 = Math.sin(p1);
+  var x2 = Math.cos(p2) * Math.cos(l2), y2 = Math.cos(p2) * Math.sin(l2), z2 = Math.sin(p2);
+  var dot = Math.max(-1, Math.min(1, x1 * x2 + y1 * y2 + z1 * z2)), om = Math.acos(dot);
+  var A, B; if (om < 1e-6) { A = 1 - f; B = f; } else { A = Math.sin((1 - f) * om) / Math.sin(om); B = Math.sin(f * om) / Math.sin(om); }
+  var x = A * x1 + B * x2, y = A * y1 + B * y2, z = A * z1 + B * z2;
+  var lat = Math.atan2(z, Math.sqrt(x * x + y * y)) * R2D, lon = Math.atan2(y, x) * R2D;
+  var ref = a.ulon + (b.ulon - a.ulon) * f, u = lon;
+  while (u - ref > 180) u -= 360; while (ref - u > 180) u += 360;
+  return { lat: lat, lon: lon, ulon: u };
+}
+
+// where is Santa at time t?
+function stateAt(t) {
+  var n = STOPS.length, s = { t: t };
+  if (t < TRIP.depart) { s.phase = "pre"; s.pos = POLE; s.from = null; s.to = STOPS[0]; s.done = 0; s.km = 0; s.legKmh = 0; return s; }
+  if (t >= TRIP.home) { s.phase = "home"; s.pos = POLE; s.done = n; s.km = TRIP.totalKm; s.legKmh = 0; s.from = STOPS[n - 1]; s.to = null; return s; }
+  var a, b, ta, tb, kmBefore;
+  if (t < STOPS[0].t) { a = POLE; b = STOPS[0]; ta = TRIP.depart; tb = STOPS[0].t; s.phase = "out"; s.done = 0; kmBefore = 0; }
+  else if (t >= STOPS[n - 1].t) { a = STOPS[n - 1]; b = POLE; ta = a.t; tb = TRIP.home; s.phase = "back"; s.done = n; kmBefore = a.cum; }
+  else {
+    var lo = 0, hi = n - 1;                      // last stop with t <= now
+    while (hi - lo > 1) { var m = (lo + hi) >> 1; if (STOPS[m].t <= t) lo = m; else hi = m; }
+    a = STOPS[lo]; b = STOPS[lo + 1]; ta = a.t; tb = b.t; s.phase = "fly"; s.done = lo + 1; kmBefore = a.cum;
+  }
+  var f = Math.max(0, Math.min(1, (t - ta) / (tb - ta))), legKm = gcKm(a, b);
+  s.pos = slerp(a, b, f); s.from = a === POLE ? null : a; s.to = b === POLE ? null : b; s.f = f;
+  s.km = kmBefore + legKm * f; s.legKmh = legKm / ((tb - ta) / 3600e3);
+  s.hdg = bearing(s.pos, b); s.progress = (s.done - 1 + f) / n;
+  if (s.phase === "out") s.progress = 0; if (s.phase === "back") s.progress = 1;
+  return s;
+}
+
+/* ============================================================
+   CLOCK (live, or the sped-up preview)
+   ============================================================ */
+var preview = null;   // { t0: sim start, real0: Date.now() }
+var clockOffset = 0;   // ?at=2026-12-25T00:30:00Z jumps the clock (for testing)
+(function () { var m = /[?&]at=([^&]+)/.exec(location.search); if (m) { var t = Date.parse(decodeURIComponent(m[1])); if (!isNaN(t)) clockOffset = t - Date.now(); } })();
+function tNow() { return preview ? preview.t0 + (Date.now() - preview.real0) * settings.speed : Date.now() + clockOffset; }
+function startPreview() {
+  preview = { t0: TRIP.depart - 60e3, real0: Date.now() };
+  passed = -1; setView("close"); toast("Preview: Santa's whole journey at " + settings.speed + "× speed");
+}
+function stopPreview() { preview = null; passed = -1; toast("Back to live tracking"); }
+function setSpeed(dir) {
+  var i = SPEEDS.indexOf(settings.speed); if (i < 0) i = 2; i = Math.max(0, Math.min(SPEEDS.length - 1, i + dir));
+  if (preview) { var t = tNow(); preview.t0 = t; preview.real0 = Date.now(); }
+  settings.speed = SPEEDS[i]; save(); if (preview) toast("Preview speed " + settings.speed + "×");
+}
+
+/* ============================================================
+   HTTP (native bridge on the TV, XHR elsewhere)
+   ============================================================ */
+var nativeCalls = {}, nativeId = 0;
+window.__nativeResponse = function (id, status, body) { var cb = nativeCalls[id]; delete nativeCalls[id]; if (cb) cb(status, body); };
+function getJSON(url) {
+  return new Promise(function (resolve, reject) {
+    function done(status, text) {
+      if (status < 200 || status >= 300) return reject(new Error("HTTP " + status));
+      try { resolve(JSON.parse(text)); } catch (e) { reject(e); }
+    }
+    if (window.NativeHttp && window.NativeHttp.get) {
+      var id = ++nativeId; nativeCalls[id] = done; window.NativeHttp.get(url, id);
+      setTimeout(function () { if (nativeCalls[id]) { delete nativeCalls[id]; reject(new Error("timeout")); } }, 8000);
+    } else {
+      var x = new XMLHttpRequest(); x.open("GET", url, true); x.timeout = 8000;
+      x.onload = function () { done(x.status, x.responseText); }; x.onerror = x.ontimeout = function () { reject(new Error("network")); };
+      try { x.send(); } catch (e) { reject(e); }
+    }
+  });
+}
+
+/* ============================================================
+   MAP
+   ============================================================ */
+var TILES = {
+  day: "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png",
+  night: "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
+};
+var ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>';
+var map = L.map("map", { zoomControl: false, keyboard: false, dragging: false, scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false,
+  touchZoom: false, tap: false, zoomAnimation: false, fadeAnimation: true, inertia: false, minZoom: 1, maxZoom: 13 });
+map.attributionControl.setPrefix(false);
+map.setView([70, 0], 3);
+var tiles = null, tileOk = 0, tileErr = 0, useFallback = false;
+function setTiles() {
+  if (tiles) map.removeLayer(tiles);
+  if (useFallback) { tiles = null; $("map").className = ""; return; }
+  tiles = L.tileLayer(TILES[settings.map] || TILES.day, { subdomains: "abcd", maxZoom: 19, attribution: ATTR, keepBuffer: 3, updateWhenIdle: true });
+  tiles.on("tileload", function () { tileOk++; });
+  tiles.on("tileerror", function () { tileErr++; if (!tileOk && tileErr >= 6) goFallback(); });
+  tiles.addTo(map);
+  $("map").className = "tiles" + (settings.map === "night" ? " night" : "");
+}
+function goFallback() {
+  if (useFallback) return; useFallback = true; setTiles();
+  map.attributionControl.addAttribution("Map: Natural Earth");
+  prepareFallback();
+}
+
+// planned route (faint) and Santa's trail (gold)
+var routeLL = [[POLE.lat, POLE.ulon]].concat(STOPS.map(function (s) { return [s.lat, s.ulon]; }));
+var routeLine = L.polyline(routeLL, { color: "#ffffff", weight: 2, opacity: 0.45, dashArray: "4 10", interactive: false }).addTo(map);
+var trail = L.polyline([], { color: "#ffd34d", weight: 5, opacity: 0.95, lineCap: "round", interactive: false }).addTo(map);
+var trailGlow = L.polyline([], { color: "#c8102e", weight: 11, opacity: 0.35, lineCap: "round", interactive: false }).addTo(map);
+trailGlow.bringToBack(); routeLine.bringToBack();
+var stopDots = STOPS.map(function (s) {
+  return L.circleMarker([s.lat, s.ulon], { radius: 5, color: "#b30d26", weight: 2, fillColor: "#fff", fillOpacity: 1, interactive: false }).addTo(map);
+});
+
+var SLEIGH_SVG =
+ '<svg viewBox="0 0 300 130" xmlns="http://www.w3.org/2000/svg">' +
+ // reins
+ '<path d="M118 66 Q160 40 196 58 M118 70 Q190 52 252 52" stroke="#ffd34d" stroke-width="2.5" fill="none"/>' +
+ // two reindeer (back pair lighter)
+ reindeer(186, 40, "#9a6a3d") + reindeer(236, 32, "#7a4b24") +
+ // sack and presents
+ '<path d="M30 30 Q22 8 44 6 Q66 4 62 30 Z" fill="#8a5a2b" stroke="#5a3814" stroke-width="2"/>' +
+ '<rect x="34" y="0" width="16" height="14" fill="#2aa35a" stroke="#fff" stroke-width="1.5"/><rect x="48" y="-4" width="14" height="16" fill="#1e64c8" stroke="#ffd34d" stroke-width="1.5"/>' +
+ // Santa
+ '<ellipse cx="90" cy="44" rx="20" ry="20" fill="#e8132f"/>' +
+ '<rect x="70" y="50" width="40" height="7" fill="#222"/><rect x="86" y="49" width="9" height="9" fill="#ffd34d"/>' +
+ '<circle cx="92" cy="20" r="11" fill="#f6c9a8"/>' +
+ '<path d="M80 22 Q82 40 94 40 Q106 38 104 22 Q98 30 92 28 Q86 30 80 22 Z" fill="#fff"/>' +
+ '<path d="M80 16 Q86 0 104 4 Q116 8 120 18 L104 14 Z" fill="#e8132f"/><rect x="79" y="12" width="26" height="6" rx="3" fill="#fff"/><circle cx="121" cy="19" r="5" fill="#fff"/>' +
+ '<circle cx="96" cy="19" r="1.8" fill="#222"/>' +
+ '<path d="M108 40 Q124 34 122 54" stroke="#e8132f" stroke-width="8" fill="none" stroke-linecap="round"/><circle cx="121" cy="57" r="5" fill="#fff"/>' +
+ // sleigh body
+ '<path d="M10 46 L128 46 Q140 46 140 58 Q138 82 112 84 L30 84 Q14 84 12 68 Z" fill="#c8102e" stroke="#7a0718" stroke-width="3"/>' +
+ '<path d="M10 46 Q0 46 2 36 Q6 28 14 34" fill="none" stroke="#ffd34d" stroke-width="5" stroke-linecap="round"/>' +
+ '<path d="M24 58 Q70 66 124 56" fill="none" stroke="#ffd34d" stroke-width="4"/>' +
+ '<circle cx="70" cy="70" r="5" fill="#ffd34d"/>' +
+ // runners
+ '<path d="M30 84 L30 96 M110 84 L110 96" stroke="#ffd34d" stroke-width="5"/>' +
+ '<path d="M8 98 L134 98 Q150 98 152 86 Q154 76 146 76" fill="none" stroke="#ffd34d" stroke-width="6" stroke-linecap="round"/>' +
+ '</svg>';
+function reindeer(x, y, c) {
+  return '<g transform="translate(' + x + ',' + y + ')">' +
+    '<path d="M4 26 L-2 44 M12 28 L10 46 M34 28 L40 44 M42 26 L50 40" stroke="' + c + '" stroke-width="4" stroke-linecap="round"/>' +
+    '<ellipse cx="24" cy="22" rx="24" ry="11" fill="' + c + '"/>' +
+    '<path d="M42 16 L50 0 L56 2 L50 18 Z" fill="' + c + '"/>' +
+    '<ellipse cx="56" cy="0" rx="9" ry="6" fill="' + c + '"/><circle cx="64" cy="2" r="3" fill="#3a2410"/>' +
+    '<path d="M52 -6 L48 -20 L44 -26 M48 -20 L54 -26 M56 -6 L60 -20 L58 -28 M60 -20 L66 -24" stroke="#d8b98a" stroke-width="2.5" fill="none" stroke-linecap="round"/>' +
+    '<path d="M0 20 L-6 14" stroke="' + c + '" stroke-width="4" stroke-linecap="round"/>' +
+    '<rect x="14" y="12" width="20" height="5" rx="2" fill="#c8102e"/><circle cx="24" cy="18" r="3" fill="#ffd34d"/></g>';
+}
+var sleighIcon = L.divIcon({ className: "sleigh-icon", iconSize: [210, 120], iconAnchor: [105, 75],
+  html: '<div class="sl" id="sl"><div class="halo"></div><div class="tag" id="tag">SANTA1 · 60,000 ft</div><div class="body">' + SLEIGH_SVG + '</div></div>' });
+var santa = L.marker([POLE.lat, POLE.ulon], { icon: sleighIcon, interactive: false, keyboard: false, zIndexOffset: 1000 }).addTo(map);
+
+/* ---------- view modes ---------- */
+var view = "close";
+function setView(v) {
+  view = v; $("viewK").textContent = v === "close" ? "Whole route" : "Close-up";
+  var el = $("sl"); if (el) el.className = "sl" + (lastWest ? " w" : "") + (v === "route" ? " small" : "");
+  if (v === "route") {
+    map.fitBounds(routeLine.getBounds(), { paddingTopLeft: [330, 70], paddingBottomRight: [20, 40], animate: false });
+  } else centreOnSanta(true);
+}
+function closeZoom(st) { return st && (st.phase === "pre" || st.phase === "home") ? Math.min(settings.zoom, 3) : settings.zoom; }
+var lastCentreAt = 0, lastMoveEnd = 0, curState = null;
+// close-up: shift the map under Santa so he stays at the centre (offset right of the info card)
+function centreOnSanta(force) {
+  var st = curState || stateAt(tNow());
+  var ll = L.latLng(st.pos.lat, st.pos.ulon), z = closeZoom(st);
+  var size = map.getSize(), target = L.point(size.x * 0.6, size.y * 0.5);
+  if (force || map.getZoom() !== z) {
+    var c = map.unproject(map.project(ll, z).subtract(target.subtract(size.divideBy(2))), z);
+    map.setView(c, z, { animate: false }); lastMoveEnd = Date.now(); return;
+  }
+  var p = map.latLngToContainerPoint(ll), d = p.subtract(target);
+  if (Math.abs(d.x) < 0.3 && Math.abs(d.y) < 0.3) return;
+  if (Math.abs(d.x) > size.x || Math.abs(d.y) > size.y) { centreOnSanta(true); return; }
+  map._rawPanBy(d); map.fire("move");
+  if (Date.now() - lastMoveEnd > 450) { lastMoveEnd = Date.now(); map.fire("moveend"); }
+}
+function zoomStep(dir) {
+  if (view === "route") setView("close");
+  var i = ZOOMS.indexOf(settings.zoom); if (i < 0) i = 4;
+  i = Math.max(0, Math.min(ZOOMS.length - 1, i + dir)); settings.zoom = ZOOMS[i]; save();
+  centreOnSanta(true); toast("Zoom " + ["World", "Continent", "Country", "Region", "Towns", "Villages", "Streets"][i]);
+}
+
+/* ============================================================
+   OFFLINE FALLBACK MAP (Natural Earth, when map tiles can't load)
+   ============================================================ */
+var fbCv = $("fallback"), fbCtx = fbCv.getContext("2d"), FB = null, fbLast = 0;
+function prepareFallback() {
+  if (FB || !window.WORLD50) { if (!window.WORLD50) loadScript("world50.js", prepareFallback); return; }
+  var src = window.WORLD50.land, rings = [], i = 0;
+  function merc(lat) { lat = Math.max(-85, Math.min(85, lat)) * D2R; return (1 - Math.log(Math.tan(Math.PI / 4 + lat / 2)) / Math.PI) / 2; }
+  (function step() {
+    var t0 = Date.now();
+    while (i < src.length && Date.now() - t0 < 15) {
+      var r = src[i++], a = new Float32Array(r.length), x = 0, y = 0, mnx = 9, mxx = -9, mny = 9, mxy = -9;
+      for (var j = 0; j < r.length; j += 2) {
+        x += r[j]; y += r[j + 1];
+        var nx = (x / 20 + 180) / 360, ny = merc(y / 20);
+        if (j) { var pv = a[j - 2]; while (nx - pv > 0.5) nx -= 1; while (pv - nx > 0.5) nx += 1; }   // keep rings continuous across the date line
+        a[j] = nx; a[j + 1] = ny;
+        if (nx < mnx) mnx = nx; if (nx > mxx) mxx = nx; if (ny < mny) mny = ny; if (ny > mxy) mxy = ny;
+      }
+      rings.push({ p: a, x0: mnx, x1: mxx, y0: mny, y1: mxy });
+    }
+    if (i < src.length) setTimeout(step, 20); else { FB = rings; fbLast = 0; }
+  })();
+}
+function loadScript(src, cb) { var s = document.createElement("script"); s.src = src; s.onload = cb; document.body.appendChild(s); }
+function drawFallback() {
+  var w = window.innerWidth, h = window.innerHeight, dpr = Math.min(window.devicePixelRatio || 1, 2);
+  if (fbCv.width !== Math.round(w * dpr)) { fbCv.width = Math.round(w * dpr); fbCv.height = Math.round(h * dpr); }
+  var c = fbCtx; c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, w, h);
+  if (!useFallback) return;
+  var g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, "#0d2b52"); g.addColorStop(1, "#08203f"); c.fillStyle = g; c.fillRect(0, 0, w, h);
+  if (!FB) return;
+  var z = map.getZoom(), W = 256 * Math.pow(2, z), tl = map.project(map.containerPointToLatLng([0, 0]), z);
+  c.fillStyle = "#eef3f8"; c.strokeStyle = "#9fb6cf"; c.lineWidth = 1;
+  var minX = tl.x / W, maxX = (tl.x + w) / W, minY = tl.y / W, maxY = (tl.y + h) / W;
+  c.beginPath();
+  for (var k = -1; k <= 1; k++) {
+    for (var i = 0; i < FB.length; i++) {
+      var r = FB[i];
+      if (r.x1 + k < minX || r.x0 + k > maxX || r.y1 < minY || r.y0 > maxY) continue;
+      var p = r.p, step = z <= 2 ? 6 : z <= 4 ? 2 : 2;
+      c.moveTo((p[0] + k) * W - tl.x, p[1] * W - tl.y);
+      for (var j = step; j < p.length; j += step) c.lineTo((p[j] + k) * W - tl.x, p[j + 1] * W - tl.y);
+      c.closePath();
+    }
+  }
+  c.fill(); c.stroke();
+  // place names from Santa's list (real map tiles show every town and village)
+  if (z >= 4) {
+    c.font = "bold " + (z >= 7 ? 15 : 12) + "px Arial"; c.lineJoin = "round"; c.textBaseline = "middle";
+    for (var s = 0; s < STOPS.length; s++) {
+      var pt = map.latLngToContainerPoint([STOPS[s].lat, STOPS[s].ulon]);
+      if (pt.x < -80 || pt.x > w + 80 || pt.y < -20 || pt.y > h + 20) continue;
+      c.fillStyle = "#13294b"; c.strokeStyle = "#fff"; c.lineWidth = 3; c.strokeText(STOPS[s].name, pt.x + 9, pt.y); c.fillText(STOPS[s].name, pt.x + 9, pt.y);
+    }
+  }
+}
+
+/* ============================================================
+   "NOW OVER" (reverse geocoding) + oceans
+   ============================================================ */
+var overText = "", overAt = 0, overBusy = false;
+function oceanName(lat, lon) {
+  if (lat > 66) return "the Arctic Ocean";
+  if (lat < -60) return "the Southern Ocean";
+  if (lat > 51 && lat < 61.5 && lon > -4 && lon < 9) return "the North Sea";
+  if (lat > 30 && lat < 46 && lon > -5 && lon < 36) return "the Mediterranean Sea";
+  if (lon > -70 && lon < 20 && !(lat < -35 && lon > 20)) return "the Atlantic Ocean";
+  if (lon >= 20 && lon < 120 && lat < 25) return "the Indian Ocean";
+  return "the Pacific Ocean";
+}
+function nearestStop(p) { var b = null, bd = 1e9; for (var i = 0; i < STOPS.length; i++) { var d = gcKm(p, STOPS[i]); if (d < bd) { bd = d; b = STOPS[i]; } } return { s: b, km: bd }; }
+function updateOver(st) {
+  if (st.phase === "pre" || st.phase === "home") { overText = "The North Pole · Santa's workshop"; return; }
+  var fast = preview && settings.speed > 120;
+  if (overBusy || Date.now() - overAt < (fast ? 6000 : 15000)) return;
+  overAt = Date.now(); overBusy = true;
+  var p = st.pos, guess = nearestStop(p);
+  function fallback() { overText = guess.km < 40 ? guess.s.name + ", " + guess.s.country : oceanName(p.lat, p.lon); }
+  getJSON("https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&accept-language=en&lat=" + p.lat.toFixed(4) + "&lon=" + p.lon.toFixed(4))
+    .then(function (j) {
+      if (!j || j.error || !j.address) { overText = guess.km < 15 ? guess.s.name + ", " + guess.s.country : oceanName(p.lat, p.lon); return; }
+      var a = j.address, place = a.village || a.hamlet || a.suburb || a.town || a.city || a.municipality || a.county || a.state_district || "";
+      var region = (place !== (a.town || a.city) ? a.town || a.city : "") || a.county || a.state || a.region || "";
+      if (region && a.state && region !== a.state && !(a.city || a.town)) region = region + ", " + a.state; else if (a.state && region !== a.state && (a.city || a.town)) region = region + ", " + a.state;
+      overText = [place, region !== place ? region : "", a.country || ""].filter(function (x) { return x; }).join(", ");
+    }, fallback)
+    .then(function () { overBusy = false; }, function () { overBusy = false; });
+  if (!overText) fallback();
+}
+
+/* ============================================================
+   SANTA'S HELPERS: real aircraft with festive callsigns (live ADS-B)
+   ============================================================ */
+var HELPER_CS = ["SANTA", "SANTA1", "SANTA2", "XMAS", "XMAS1", "HOHOHO", "SLEIGH", "ELF1", "RUDLF", "REINDR"];
+var HELPER_SRC = ["https://opendata.adsb.fi/api/v2/callsign/", "https://api.adsb.lol/v2/callsign/", "https://api.airplanes.live/v2/callsign/"];
+var helpers = {}, helperIdx = 0, helperSrc = 0, helperChecked = 0, helperFails = 0, helperMarkers = {};
+var PLANE = '<svg viewBox="0 0 24 24"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z" fill="#e8132f" stroke="#fff" stroke-width="1"/></svg>';
+function checkHelpers() {
+  if (!settings.helpers) return;
+  var cs = HELPER_CS[helperIdx % HELPER_CS.length];
+  getJSON(HELPER_SRC[helperSrc] + cs).then(function (j) {
+    helperFails = 0; helperChecked++;
+    var list = (j && (j.ac || j.aircraft)) || [];
+    list.forEach(function (a) {
+      if (a.lat == null || a.lon == null) return;
+      var id = a.hex || cs;
+      helpers[id] = { cs: (a.flight || cs).trim(), lat: a.lat, lon: a.lon, alt: a.alt_baro, seen: Date.now() };
+    });
+    helperIdx++;
+  }, function () { helperFails++; helperSrc = (helperSrc + 1) % HELPER_SRC.length; });
+}
+function renderHelpers() {
+  var now = Date.now(), live = [];
+  for (var id in helpers) {
+    var h = helpers[id];
+    if (now - h.seen > 5 * 60e3) { delete helpers[id]; if (helperMarkers[id]) { map.removeLayer(helperMarkers[id]); delete helperMarkers[id]; } continue; }
+    live.push(h);
+    var ll = [h.lat, unwrapNear(h.lon, curState ? curState.pos.ulon : 0)];
+    var html = '<div class="helper">' + PLANE + " " + h.cs + "</div>";
+    if (!helperMarkers[id]) helperMarkers[id] = L.marker(ll, { icon: L.divIcon({ className: "helper-icon", html: html, iconSize: [110, 28], iconAnchor: [14, 14] }), interactive: false }).addTo(map);
+    else helperMarkers[id].setLatLng(ll);
+  }
+  var el = $("helpers");
+  if (!settings.helpers) el.innerHTML = "Santa's helpers: off in Settings";
+  else if (live.length) el.innerHTML = "Santa's helpers: <b>" + live.length + " real festive flight" + (live.length > 1 ? "s" : "") + " live</b> — " +
+    live.slice(0, 3).map(function (h) { return h.cs + (h.alt === "ground" ? " (on the ground)" : h.alt ? " at " + fmt(h.alt) + " ft" : ""); }).join(", ");
+  else if (helperChecked) el.innerHTML = "Santa's helpers: no real festive callsigns in the sky right now (live ADS-B check)";
+  else if (helperFails > 2) el.innerHTML = "Santa's helpers: live flight data isn't reachable here";
+  else el.innerHTML = "Santa's helpers: checking live flights…";
+}
+function unwrapNear(lon, ref) { while (lon - ref > 180) lon -= 360; while (ref - lon > 180) lon += 360; return lon; }
+
+/* ============================================================
+   SLEIGH BELLS (synthesised)
+   ============================================================ */
+var audioCtx = null, lastBell = 0;
+function bells() {
+  if (!settings.bells || Date.now() - lastBell < 4000) return; lastBell = Date.now();
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    var now = audioCtx.currentTime;
+    for (var n = 0; n < 7; n++) {
+      var t = now + n * 0.09 + Math.random() * 0.03, f = 2200 + Math.random() * 900;
+      [1, 2.76, 5.4].forEach(function (m, k) {
+        var o = audioCtx.createOscillator(), g = audioCtx.createGain();
+        o.type = "sine"; o.frequency.value = f * m;
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.05 / (k + 1), t + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+        o.connect(g); g.connect(audioCtx.destination); o.start(t); o.stop(t + 0.55);
+      });
+    }
+  } catch (e) {}
+}
+
+/* ============================================================
+   SNOW
+   ============================================================ */
+var snowCv = $("snow"), snowCtx = snowCv.getContext("2d"), flakes = [];
+function snow(dt) {
+  var w = window.innerWidth, h = window.innerHeight;
+  if (snowCv.width !== w) { snowCv.width = w; snowCv.height = h; }
+  var c = snowCtx; c.clearRect(0, 0, w, h);
+  if (!settings.snow) return;
+  while (flakes.length < 110) flakes.push({ x: Math.random() * w, y: Math.random() * h, r: 0.8 + Math.random() * 2.6, s: 14 + Math.random() * 34, p: Math.random() * 6 });
+  c.fillStyle = "rgba(255,255,255,.85)"; c.beginPath();
+  for (var i = 0; i < flakes.length; i++) {
+    var f = flakes[i]; f.y += f.s * dt * (0.6 + f.r / 3); f.p += dt; f.x += Math.sin(f.p) * 0.3;
+    if (f.y > h + 5) { f.y = -5; f.x = Math.random() * w; }
+    c.moveTo(f.x + f.r, f.y); c.arc(f.x, f.y, f.r, 0, 6.283);
+  }
+  c.fill();
+}
+
+/* ============================================================
+   CARD + PANELS
+   ============================================================ */
+var TOTAL_GIFTS = 2.4e9;
+var PRE_MSGS = ["Loading the sleigh with presents", "Feeding the reindeer carrots", "Checking the list twice", "Polishing the sleigh bells",
+  "Elves running final checks", "Plotting the route round the world", "Topping up the hot chocolate", "Warming up the reindeer"];
+function fmt(n) { return Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ","); }
+function pad(n) { return (n < 10 ? "0" : "") + n; }
+function hhmm(d) { return pad(d.getHours()) + ":" + pad(d.getMinutes()); }
+function hhmmU(d) { return pad(d.getUTCHours()) + ":" + pad(d.getUTCMinutes()); }
+function dur(ms) {
+  ms = Math.max(0, ms); var s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
+  if (h >= 1) return h + " hr " + m + " min"; if (m >= 1) return m + " min"; return s + " sec";
+}
+function compass(d) { return ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(d / 45) % 8]; }
+function stopTxt(s) { return s ? s.name + ' <small>' + s.country + '</small>' : "North Pole"; }
+function stopKey(s) { return s.name + "|" + s.country; }
+function homeStop() {
+  for (var i = 0; i < STOPS.length; i++) if (stopKey(STOPS[i]) === settings.home) return STOPS[i];
+  for (i = 0; i < STOPS.length; i++) if (STOPS[i].name === settings.home) return STOPS[i];
+  return STOPS[0];
+}
+
+function renderCard(st) {
+  var t = st.t, d = new Date(t);
+  $("clkL").textContent = hhmm(d); $("clkU").textContent = hhmmU(d);
+  var m = $("mode"); m.className = preview ? "" : "live"; m.textContent = preview ? "PREVIEW " + settings.speed + "×" : "LIVE";
+  $("prevK").textContent = preview ? "Stop preview" : "Preview the journey";
+  var stat, n = STOPS.length;
+  if (st.phase === "pre") stat = "Pre-flight checks at the North Pole";
+  else if (st.phase === "out") stat = "Departed the North Pole";
+  else if (st.phase === "back") stat = "All presents delivered · heading home";
+  else if (st.phase === "home") stat = "Landed · back at the North Pole";
+  else stat = (st.f < 0.08 ? "Delivering in " : "En route to ") + (st.f < 0.08 ? st.from.country : st.to.country);
+  $("status").textContent = stat;
+  var pr = st.phase === "pre" ? 0 : st.phase === "home" ? 1 : Math.max(0, Math.min(1, (t - TRIP.depart) / (TRIP.home - TRIP.depart)));
+  $("prog").style.width = (pr * 100) + "%"; $("progB").style.left = (pr * 100) + "%";
+  var flying = st.phase !== "pre" && st.phase !== "home";
+  $("alt").innerHTML = flying ? "60,000 <small>ft</small>" : "0 <small>ft · parked</small>";
+  $("spd").innerHTML = flying ? fmt(st.legKmh * 0.6214) + " <small>mph</small>" : "0 <small>mph</small>";
+  $("hdg").innerHTML = flying ? Math.round(st.hdg) + "° <small>" + compass(st.hdg) + "</small>" : "—";
+  updateOver(st);
+  $("over").textContent = overText || "…";
+  $("last").innerHTML = st.from ? stopTxt(st.from) : st.phase === "home" ? stopTxt(STOPS[n - 1]) : "North Pole";
+  $("next").innerHTML = st.to ? st.to.name + ' <small>in ' + dur(st.to.t - t) + "</small>" : st.phase === "home" ? "Bed! 😴" : "North Pole";
+  var frac = st.phase === "pre" || st.phase === "out" ? 0 : st.phase === "back" || st.phase === "home" ? 1 : (st.done - 1 + st.f) / n;
+  var gifts = TOTAL_GIFTS * frac;
+  $("gifts").textContent = fmt(gifts); $("pies").textContent = fmt(gifts / 1800);
+  $("dist").innerHTML = fmt(st.km * 0.6214) + " <small>miles</small>";
+
+  // pre-departure countdown
+  var pre = $("pre");
+  if (st.phase === "pre") {
+    pre.style.display = "block"; $("preL").textContent = "Santa departs in";
+    var s = Math.max(0, Math.floor((TRIP.depart - t) / 1000));
+    $("cd").textContent = Math.floor(s / 3600) + ":" + pad(Math.floor(s % 3600 / 60)) + ":" + pad(s % 60);
+    $("preMsg").textContent = PRE_MSGS[Math.floor(t / 5000) % PRE_MSGS.length] + "…";
+  } else if (st.phase === "home") {
+    pre.style.display = "block"; $("preL").textContent = "Merry Christmas!"; $("cd").textContent = "Ho ho ho!";
+    $("preMsg").textContent = "Santa is home. He'll fly again next Christmas Eve.";
+  } else pre.style.display = "none";
+
+  // your town
+  var hs = homeStop(), toHome = hs.t - t;
+  $("homeL").textContent = "Santa's visit to " + hs.name;
+  if (st.phase === "home" || toHome < -2 * 60e3) {
+    $("homeT").textContent = "Santa has been! 🎁"; $("homeS").textContent = "Visited " + hs.name + " at " + hhmm(new Date(hs.t)) + " your time";
+  } else if (toHome <= 2 * 60e3) {
+    $("homeT").textContent = "Santa is here now! 🎅"; $("homeS").textContent = "Lights out — he only comes when you're asleep!";
+  } else {
+    var dk = gcKm(st.pos, hs);
+    $("homeT").textContent = "Arrives in " + dur(toHome);
+    $("homeS").textContent = "About " + hhmm(new Date(hs.t)) + " your time · now " + fmt(dk * 0.6214) + " miles away";
+  }
+}
+
+/* ============================================================
+   MAIN LOOP
+   ============================================================ */
+var passed = -1, lastWest = true, lastCard = 0, lastFrame = 0, prevPx = null, curYear = 0;
+function frame(ts) {
+  requestAnimationFrame(frame);
+  if (ts - lastFrame < 30) return;
+  var dt = Math.min(0.1, (ts - lastFrame) / 1000); lastFrame = ts;
+  var t = tNow(), y = new Date(t).getUTCFullYear();
+  if (y !== curYear) { curYear = y; timetable(y); }
+  var st = curState = stateAt(t);
+
+  var ll = [st.pos.lat, st.pos.ulon];
+  santa.setLatLng(ll);
+  // face the way he's flying
+  var px = map.project(ll, 6);
+  if (prevPx && Math.abs(px.x - prevPx.x) > 0.02) {
+    var west = px.x < prevPx.x;
+    if (west !== lastWest) { lastWest = west; var el = $("sl"); if (el) el.className = "sl" + (west ? " w" : "") + (view === "route" ? " small" : ""); }
+  }
+  prevPx = px;
+  $("tag").textContent = st.phase === "pre" || st.phase === "home" ? "SANTA1 · parked" : "SANTA1 · 60,000 ft";
+
+  // trail: every stop reached so far + where he is now
+  if (st.done !== passed) {
+    if (passed >= 0 && st.done > passed && st.done - passed < 3 && st.phase === "fly") bells();
+    for (var i = 0; i < stopDots.length; i++) {
+      var v = i < st.done;
+      if (stopDots[i]._v !== v) { stopDots[i]._v = v; stopDots[i].setStyle(v ? { fillColor: "#ffd34d", color: "#7a0718" } : { fillColor: "#fff", color: "#b30d26" }); }
+    }
+    passed = st.done;
+  }
+  if (st.phase !== "pre") {
+    var pts = [[POLE.lat, POLE.ulon]];
+    for (var j = 0; j < st.done; j++) pts.push([STOPS[j].lat, STOPS[j].ulon]);
+    if (st.phase !== "home") pts.push(ll); else pts.push([POLE.lat, POLE.ulon]);
+    trail.setLatLngs(pts); trailGlow.setLatLngs(pts);
+  } else { trail.setLatLngs([]); trailGlow.setLatLngs([]); }
+
+  if (view === "close") centreOnSanta(false);
+  if (useFallback && ts - fbLast > (view === "close" ? 90 : 400)) { fbLast = ts; drawFallback(); }
+  snow(dt);
+  if (ts - lastCard > 250) { lastCard = ts; renderCard(st); }
+}
+
+/* ============================================================
+   SETTINGS MENU + REMOTE
+   ============================================================ */
+var UK = ["Scotland", "England", "Wales", "Northern Ireland", "Ireland"];
+var UK_FIRST = ["Edinburgh", "Corstorphine", "Livingston", "Glasgow", "Peebles", "Stirling", "Perth", "Dundee", "St Andrews", "Aberdeen", "Inverness",
+  "Fort William", "Stornoway", "Thurso", "Kirkwall", "Lerwick", "Dumfries", "Belfast", "Newcastle", "Carlisle", "Leeds", "Manchester", "Liverpool",
+  "Birmingham", "London", "Brighton", "Bristol", "Cardiff", "Plymouth", "Dublin", "Cork"];
+var HOMES = [];
+UK_FIRST.forEach(function (n) { STOPS.forEach(function (s) { if (s.name === n && UK.indexOf(s.country) >= 0) HOMES.push(stopKey(s)); }); });
+STOPS.slice().sort(function (a, b) { return a.name < b.name ? -1 : 1; }).forEach(function (s) { var k = stopKey(s); if (HOMES.indexOf(k) < 0) HOMES.push(k); });
+var MENU = [
+  { label: "Your town", val: function () { var h = homeStop(); return h.name + ", " + h.country; }, change: function (d) { var i = HOMES.indexOf(stopKey(homeStop())); settings.home = HOMES[(i + d + HOMES.length) % HOMES.length]; } },
+  { label: "Map style", val: function () { return useFallback ? "Offline map" : settings.map === "night" ? "Night" : "Day"; }, change: function () { settings.map = settings.map === "night" ? "day" : "night"; setTiles(); } },
+  { label: "Falling snow", val: function () { return settings.snow ? "On" : "Off"; }, change: function () { settings.snow = !settings.snow; } },
+  { label: "Sleigh bells", val: function () { return settings.bells ? "On" : "Off"; }, change: function () { settings.bells = !settings.bells; lastBell = 0; bells(); } },
+  { label: "Santa's helpers (live)", val: function () { return settings.helpers ? "On" : "Off"; }, change: function () { settings.helpers = !settings.helpers; } },
+  { label: "Preview speed", val: function () { return settings.speed + "×"; }, change: function (d) { setSpeed(d); } }
+];
+var menuOpen = false, menuIdx = 0;
+function drawMenu() {
+  $("items").innerHTML = MENU.map(function (m, i) {
+    return '<div class="it' + (i === menuIdx ? " sel" : "") + '" data-i="' + i + '"><span>' + m.label + '</span><span class="v">◀ ' + m.val() + " ▶</span></div>";
+  }).join("");
+}
+function openMenu() { menuOpen = true; menuIdx = 0; $("menu").style.display = "block"; drawMenu(); }
+function closeMenu() { menuOpen = false; $("menu").style.display = "none"; save(); }
+$("items").addEventListener("click", function (e) {
+  var it = e.target.closest ? e.target.closest(".it") : null; if (!it) return;
+  menuIdx = +it.getAttribute("data-i"); MENU[menuIdx].change(1); save(); drawMenu();
+});
+window.handleBack = function () {
+  if (menuOpen) { closeMenu(); return true; }
+  if (preview) { stopPreview(); return true; }
+  if (view === "route") { setView("close"); return true; }
+  return false;
+};
+var toastT;
+function toast(t) { var el = $("toast"); el.textContent = t; el.className = "show"; clearTimeout(toastT); toastT = setTimeout(function () { el.className = ""; }, 2200); }
+function key(k) {
+  try { if (audioCtx && audioCtx.state === "suspended") audioCtx.resume(); } catch (x) {}
+  if (menuOpen) {
+    if (k === 38) menuIdx = (menuIdx + MENU.length - 1) % MENU.length;
+    else if (k === 40) menuIdx = (menuIdx + 1) % MENU.length;
+    else if (k === 37) MENU[menuIdx].change(-1);
+    else if (k === 39 || k === 13) MENU[menuIdx].change(1);
+    else if (k === 27 || k === 8 || k === 82 || k === 93) closeMenu();
+    if (menuOpen) { drawMenu(); save(); }
+    return true;
+  }
+  if (k === 38) zoomStep(1);
+  else if (k === 40) zoomStep(-1);
+  else if (k === 39) setView(view === "close" ? "route" : "close");
+  else if (k === 37 || k === 82 || k === 93) openMenu();
+  else if (k === 13 || k === 179 || k === 85) { if (preview) stopPreview(); else startPreview(); }
+  else if (k === 228 || k === 90) setSpeed(1);
+  else if (k === 227 || k === 89) setSpeed(-1);
+  else if (k === 27) window.handleBack();
+  else return false;
+  return true;
+}
+document.addEventListener("keydown", function (e) { if (key(e.keyCode)) e.preventDefault(); });
+Array.prototype.forEach.call(document.querySelectorAll("#keys .click"), function (el) {
+  el.addEventListener("click", function () { key(+el.getAttribute("data-key")); });
+});
+
+/* ============================================================
+   LAYOUT + START
+   ============================================================ */
+var shift = 0;
+function fit() {
+  var w = document.documentElement.clientWidth || window.innerWidth, h = document.documentElement.clientHeight || window.innerHeight;
+  var s = Math.min(w / 1920, h / 1080);
+  var ox = (w - 1920 * s) / 2 + [0, 3, 3, 0][shift] * s, oy = (h - 1080 * s) / 2 + [0, 0, 3, 3][shift] * s;
+  $("stage").style.transform = "translate(" + ox + "px," + oy + "px) scale(" + s + ")";
+  map.invalidateSize(false); if (view === "close") centreOnSanta(true); else setView("route");
+}
+setInterval(function () { shift = (shift + 1) % 4; fit(); }, 120000);   // gentle burn-in protection
+window.addEventListener("resize", fit);
+
+curYear = new Date(tNow()).getUTCFullYear(); timetable(curYear);
+setTiles();
+setTimeout(function () { if (!tileOk) goFallback(); }, 9000);         // no map tiles at all -> offline map
+curState = stateAt(tNow());
+fit(); setView("close");
+requestAnimationFrame(frame);
+checkHelpers(); setInterval(checkHelpers, 12000);
+setInterval(renderHelpers, 2000); renderHelpers();
+if (/[?&]preview/.test(location.search)) setTimeout(startPreview, 300);
+</script>
+</body>
+</html>

@@ -30,10 +30,16 @@ android {
             applicationId 'uk.edi.squawkwatch'
             manifestPlaceholders = [appLabel: 'Squawk Watch']
         }
+        santa {
+            dimension 'app'
+            applicationId 'uk.edi.santatracker'
+            manifestPlaceholders = [appLabel: 'Santa Tracker']
+        }
     }
     sourceSets {
         flightboard.assets.srcDirs = ['../../web']
         squawk.assets.srcDirs = ['../../squawk-web']
+        santa.assets.srcDirs = ['../../santa-web']
     }
 
     // Fixed key for personal sideloading, so new builds install over old ones.
