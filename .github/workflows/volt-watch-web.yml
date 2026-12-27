@@ -1,0 +1,54 @@
+name: Volt Watch web page
+
+# Publishes grid-web/ to GitHub Pages: https://<you>.github.io/<repo>/
+# Needs Settings > Pages > Source set to "GitHub Actions" once.
+on:
+  push:
+    branches: [main]
+    paths: [grid-web/**, .github/workflows/volt-watch-web.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  feeds:
+    runs-on: ubuntu-latest
+    steps:
+      # A browser can only read a feed that sends access-control-allow-origin
+      - name: Check which feeds answer and allow browsers
+        run: |
+          O="https://${{ github.repository_owner }}.github.io"
+          D=$(date -u +%Y-%m-%dT%H:%MZ); A=$(date -u -d '-20 min' +%Y-%m-%dT%H:%MZ); E=https://data.elexon.co.uk/bmrs/api/v1
+          N=https://connecteddata.nationalgrid.co.uk
+          for r in west-midlands east-midlands south-west south-wales; do P="$P $N/api/3/action/package_show?id=live-gsp-data-$r"; done
+          CSV=$(curl -s "$N/api/3/action/package_show?id=live-gsp-data-west-midlands" | jq -r '.result.resources[0].url')
+          for u in "$E/datasets/FUELINST?format=json&publishDateTimeFrom=$A&publishDateTimeTo=$D" "$E/system/frequency?format=json&from=$A&to=$D" \
+            "$E/generation/outturn/summary?startTime=$(date -u -d '-6 hours' +%Y-%m-%dT%H:%MZ)&endTime=$D&includeNegativeGeneration=true&format=json" \
+            "$E/datasets/PN/stream?from=$D&to=$D&bmUnit=T_TORN-1" "$E/datasets/BOALF/stream?from=$A&to=$D&bmUnit=T_SGRWO-1" \
+            "https://api.pvlive.uk/pvlive/api/v4/gsp/0" "https://api.carbonintensity.org.uk/regional" \
+            "https://api.neso.energy/api/3/action/datastore_search?resource_id=38a18ec1-9e40-465d-93fb-301e80fd1352&limit=1" $P "$CSV"; do
+            curl -sL -m 25 -D h -o b -H "Origin: $O" "$u" -w '%{http_code} %{size_download}b ' || true
+            echo "cors=[$(grep -i '^access-control-allow-origin' h | tail -1 | tr -d '\r' | cut -d' ' -f2)] ${u:0:95} :: $(head -c 90 b | tr '\n' ' ')"
+          done
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.d.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+        with:
+          enablement: true
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: grid-web
+      - id: d
+        uses: actions/deploy-pages@v4

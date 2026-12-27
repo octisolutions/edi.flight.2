@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Volt Watch</title>
+<link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png"><meta name="apple-mobile-web-app-title" content="Volt Watch"><meta name="theme-color" content="#00463c">
+<meta name="claude:search" content="Volt Watch is a dashboard of the British electricity grid: a map with undersea power cables to Europe and Ireland, generation by fuel, grid frequency, flows between regions, key power stations and Midlands substations. Tap any cable, fuel, station or substation for its detail. Similar to Gridwatch or a grid monitor.">
+<style>
+:root{color-scheme:dark;--bg:#00463c;--deep:#00352e;--land:#1b6a5b;--far:#0b5247;--line:#3b8374;--ink:#fff;--mute:#c3ddd3;--lime:#e6f5c8;--coral:#ff8a78;--focus:#fff}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "Inter Tight",Inter,"Amazon Ember",Roboto,system-ui,sans-serif;font-variant-numeric:tabular-nums;overflow-x:clip}
+h1,h2,h3,p{margin:0}h2{font-size:21px;line-height:1.2;font-weight:700;margin:0 0 6px}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:left;cursor:pointer}
+button:focus-visible,g[role=button]:focus-visible{outline:3px solid var(--focus);outline-offset:-1px}
+.mute{color:var(--mute)}.small{font-size:14px}.wrap{max-width:1320px;margin:auto;padding:0 16px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{display:flex;gap:8px 20px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding-top:14px;padding-bottom:6px}
+.brand{font-weight:700;font-size:17px}.state{font-size:14px;color:var(--mute)}
+.state b{color:var(--deep);background:var(--lime);padding:2px 8px;border-radius:3px;margin-right:6px}.state.saved b{background:var(--coral)}
+h1{font-size:clamp(28px,4.2vw,44px);line-height:1.06;font-weight:700;letter-spacing:-.015em;max-width:32ch;text-wrap:balance}
+.figs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:1px solid var(--line);margin-top:16px}
+.figs button{padding:10px 8px 12px 0;min-height:44px}.figs strong{display:block;font-size:clamp(20px,2.6vw,30px);line-height:1.1}.figs span{font-size:14px;color:var(--mute)}
+.main{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:0 28px;align-items:start}
+.map{position:relative;background:var(--deep)}#map{display:block;width:100%}
+.views{display:flex;flex-wrap:wrap;gap:6px;padding-top:10px}
+.pill{min-height:44px;padding:0 14px;border-radius:4px;background:var(--bg);border:1px solid var(--line)}.pill[aria-pressed=true]{background:var(--lime);color:var(--deep);border-color:var(--lime);font-weight:600}
+.row{display:grid;grid-template-columns:8.4em minmax(0,1fr) 6.4em;gap:10px;align-items:center;width:100%;min-height:44px;border-bottom:1px solid #1d5c50}
+.row:hover{background:#0a5246}.row .n{text-align:right;white-space:nowrap;font-weight:600}.row small{display:block;font-size:13px;color:var(--mute);font-weight:400}
+.bar{height:14px;position:relative;background:var(--deep)}.bar i{position:absolute;top:0;bottom:0;border-radius:2px}.bar.mid::after{content:"";position:absolute;left:50%;top:-3px;bottom:-3px;width:1px;background:var(--mute)}
+.bar em{position:absolute;top:-4px;bottom:-4px;width:2px;background:#fff}
+section{padding-top:26px}
+@media(max-width:820px){.main{grid-template-columns:minmax(0,1fr)}.map{margin:0 -16px}.figs{grid-template-columns:1fr 1fr}.figs button:nth-child(n+3){border-top:1px solid var(--line)}}
+g[role=button]{cursor:pointer}text{fill:#fff;font-weight:600;paint-order:stroke;stroke:var(--deep);stroke-linejoin:round}
+.flow{fill:none;animation:f 3.6s steps(28) infinite}.flow.in{animation-direction:reverse}@keyframes f{to{stroke-dashoffset:-84}}
+</style>
+<div class="wrap">
+  <div class="top"><div class="brand">Volt Watch</div><div class="state" id="state"></div></div>
+  <h1 id="head"></h1>
+  <div class="figs" id="figs"></div>
+  <div class="main">
+    <div><div class="map"><svg id="map" role="group" aria-label="Map of the grid"></svg></div>
+      <div class="views"><button class="pill" id="v-gb" data-k="v:gb">All Britain</button><button class="pill" id="v-scot" data-k="v:scot">Scotland</button><button class="pill" id="v-eng" data-k="v:eng">England</button><button class="pill" id="v-mid" data-k="v:mid">Midlands substations</button></div>
+      <p class="small mute" style="padding-top:8px">Moving dashes show which way power is going. White and coral lines are the main routes inside Britain; the figure is the total for the group, and the routes are simplified. Dots are power stations, sized by output. A coral ring is a wind farm told to turn down. Tap anything.</p>
+      <section><h2>Main cable routes inside Britain</h2><p class="small mute" id="consnote"></p><div id="cons"></div></section></div>
+    <div>
+      <section style="padding-top:0"><h2>What is generating</h2><div id="fuels"></div></section>
+      <section><h2>Cables to Europe and Ireland</h2><p class="small mute">Left of centre is leaving Britain, right is arriving.</p><div id="ics"></div></section>
+    </div>
+  </div>
+</div>
+<style>
+#gsps,.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:0 28px}
+.regions{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+.srcs{border-top:1px solid var(--line);margin-top:34px;padding:16px 0 40px;font-size:14px;color:var(--mute)}.srcs li{margin:4px 0}.srcs ul{padding-left:18px;margin:6px 0}
+</style>
+<div class="wrap">
+  <section><h2>Scotland in detail</h2><p id="scotcut" style="font-size:21px;margin-bottom:4px"></p><p class="small mute" id="scotnote"></p><div id="scotmix" class="cols"></div><div id="scot" class="cols" style="margin-top:12px"></div></section>
+  <div class="two">
+    <section><h2>Substation loads</h2><p class="small mute">Supply points where the national grid feeds the local network. Scotland's two network companies only release live loads to registered users, so they are not connected here.</p><div class="regions" id="regions"></div><div id="gsps"></div></section>
+  </div>
+  <div class="srcs"><strong>Data feeds</strong><ul id="srcs"></ul>
+  <p>Contains BMRS data © Elexon Limited. Supported by NESO Open Data, Sheffield Solar PV_Live and National Grid Electricity Distribution. Map: Natural Earth. Positions of cables and substations are approximate.</p></div>
+</div>
+<style>
+#sheet{position:fixed;right:0;top:0;bottom:0;width:min(430px,100%);background:#fff;color:#062b25;padding:18px 20px 30px;overflow:auto;box-shadow:0 0 40px #0008;z-index:5}
+#sheet[hidden]{display:none}#sheet .mute{color:#476a62}#sheet h2{font-size:26px;padding-right:80px}
+#sheet .close{position:absolute;right:14px;top:12px;min-height:44px;padding:0 14px;background:#00463c;color:#fff;border-radius:4px}#sheet button:focus-visible{outline-color:#ff6f59}
+#sheet .big{font-size:46px;font-weight:700;line-height:1.05;margin-top:10px}#sheet dl{display:grid;grid-template-columns:auto auto;margin:14px 0;gap:0}#sheet dt,#sheet dd{margin:0;padding:8px 0;border-bottom:1px solid #d5e4df}#sheet dd{text-align:right;font-weight:600}
+#sheet svg{width:100%;height:170px;display:block;margin-top:14px}#sheet text{fill:#476a62;stroke:none;font-weight:400;font-size:13px}#sheet p{margin-top:10px}
+@media(max-width:820px){#sheet{top:auto;max-height:76vh;width:100%;border-radius:12px 12px 0 0}}
+</style>
+<aside id="sheet" hidden aria-live="polite"></aside>
+<script src="land.js"></script>
+<script src="snapshot.js"></script>
+<script>
+{
+/* ---------- what is on the board ---------- */
+const FUELS=[["WIND","Wind","#8fd3ff"],["NUCLEAR","Nuclear","#ffd166"],["GAS","Gas","#ff9a76"],["SOLAR","Solar","#fff48f"],["BIOMASS","Biomass","#d9b38c"],["HYDRO","Hydro","#7fb2ff"],["PS","Pumped storage","#c9b0ff"],["OTHER","Batteries, other","#b9c9c3"],["COAL","Coal","#8a8a8a"],["OIL","Oil","#8a8a8a"]];
+const ABOUT={WIND:"Large wind farms metered on the national grid. Smaller local ones show up as lower demand instead.",NUCLEAR:"Runs flat out day and night. The five stations are on the map.",GAS:"Combined-cycle and open-cycle gas. It usually fills whatever wind and nuclear leave.",SOLAR:"Estimated by Sheffield Solar, because rooftop and field panels are not metered nationally. Updates every half hour.",BIOMASS:"Mostly wood pellets, with Drax the largest site.",HYDRO:"Run-of-river and reservoir hydro, mostly in the Highlands.",PS:"Water pumped uphill when power is plentiful, released at peaks. A minus figure means it is charging.",OTHER:"Includes grid batteries. A minus figure means they are charging.",COAL:"Britain's last coal station, Ratcliffe-on-Soar, closed on 30 September 2024.",OIL:"Rarely used."};
+// id, name, country, MW, GB end, far end, label at [lat,lon]
+const ICS=[["INTFR","IFA","France",2000,[51.1,.98],[50.8,1.95],[50.2,2.1]],["INTELEC","ElecLink","France",1000,[51.12,1.15],[50.95,1.85],[50.75,2.3]],["INTIFA2","IFA2","France",1000,[50.83,-1.2],[49.3,-.25],[49.65,.15]],["INTNED","BritNed","Netherlands",1000,[51.44,.71],[51.96,4.05],[52.3,3.6]],["INTNEM","Nemo","Belgium",1000,[51.31,1.33],[51.32,3.2],[51.35,3.5]],["INTNSL","North Sea Link","Norway",1400,[55.13,-1.55],[59.45,6.5],[58.6,4.2]],["INTVKL","Viking","Denmark",1400,[52.93,-.22],[55.5,8.7],[54.5,5.6]],["INTIRL","Moyle","Northern Ireland",500,[55.07,-4.95],[54.85,-5.77],[55.8,-8.4]],["INTEW","East West","Ireland",500,[53.23,-3.05],[53.45,-6.4],[54.0,-7.6]],["INTGRNL","Greenlink","Ireland",500,[51.68,-4.99],[52.25,-6.9],[51.7,-8.1]]];
+const ST=[["Torness","NUCLEAR",[55.97,-2.41],["T_TORN-1","T_TORN-2"],1],["Hartlepool","NUCLEAR",[54.63,-1.18],["T_HRTL-1","T_HRTL-2"]],["Heysham 1 and 2","NUCLEAR",[54.03,-2.91],["T_HEYM11","T_HEYM12","T_HEYM27","T_HEYM28"]],["Sizewell B","NUCLEAR",[52.21,1.62],["T_SIZB-1","T_SIZB-2"]],["Drax","BIOMASS",[53.74,-.99],["T_DRAXX-1","T_DRAXX-2","T_DRAXX-3","T_DRAXX-4"]],["Pembroke","GAS",[51.68,-4.99],["T_PEMB-11","T_PEMB-21","T_PEMB-31","T_PEMB-41","T_PEMB-51"]],["Peterhead","GAS",[57.48,-1.79],["T_PEHE-1"],1],["Dinorwig","PS",[53.12,-4.11],["T_DINO-1","T_DINO-2","T_DINO-3","T_DINO-4","T_DINO-5","T_DINO-6"]],["Cruachan","PS",[56.4,-5.11],["T_CRUA-1","T_CRUA-2","T_CRUA-3","T_CRUA-4"],1],["Hornsea 1 and 2","WIND",[53.9,1.75],["T_HOWAO-1","T_HOWAO-2","T_HOWAO-3","T_HOWBO-1","T_HOWBO-2","T_HOWBO-3"]],["Seagreen","WIND",[56.6,-1.75],["T_SGRWO-1","T_SGRWO-2","T_SGRWO-3","T_SGRWO-4","T_SGRWO-5","T_SGRWO-6"],1],["Moray East","WIND",[58.17,-2.7],["T_MOWEO-1","T_MOWEO-2","T_MOWEO-3"],1],["Beatrice","WIND",[58.25,-3.0],["T_BEATO-1","T_BEATO-2","T_BEATO-3","T_BEATO-4"],1],["Viking (Shetland)","WIND",[58.75,-1.0],["T_VKNGW-1","T_VKNGW-2","T_VKNGW-3","T_VKNGW-4"],1,1],["Moray West","WIND",[58.02,-3.05],["T_MOWWO-1","T_MOWWO-2","T_MOWWO-3","T_MOWWO-4"],1,1],["Neart na Gaoithe","WIND",[56.27,-2.3],["T_NNGAO-1","T_NNGAO-2"],1,1],["Whitelee","WIND",[55.68,-4.28],["T_WHILW-1","T_WHILW-2"],1,1],["Clyde","WIND",[55.45,-3.65],["T_CLDCW-1","T_CLDNW-1","T_CLDSW-1"],1,1],["Arecleoch and Kilgallioch","WIND",[55.08,-4.83],["T_ARCHW-1","T_KLGLW-1"],1,1],["Stronelairg","WIND",[57.08,-4.4],["T_STLGW-1","T_STLGW-2","T_STLGW-3"],1,1],["Dorenell","WIND",[57.35,-3.05],["T_DOREW-1","T_DOREW-2"],1,1],["Crystal Rig","WIND",[55.89,-2.55],["T_CRYRW-2","T_CRYRW-3"],1,1],["Fallago Rig","WIND",[55.78,-2.68],["T_FALGW-1"],1,1],["Griffin","WIND",[56.57,-3.77],["T_GRIFW-1","T_GRIFW-2"],1,1],["Black Law","WIND",[55.77,-3.74],["T_BLLA-1","T_BLKWW-1"],1,1],["Kype Muir","WIND",[55.61,-4.0],["T_KYPEW-1"],1,1],["Harestanes","WIND",[55.24,-3.55],["T_HRSTW-1"],1,1],["Bhlaraidh","WIND",[57.24,-4.68],["T_BHLAW-1"],1,1],["Gordonbush","WIND",[58.08,-3.95],["T_GORDW-1","T_GORDW-2"],1,1],["Strathy North","WIND",[58.48,-4.05],["T_STRNW-1"],1,1],["Dunmaglass","WIND",[57.27,-4.2],["T_DNLWW-1"],1,1],["Glendoe","HYDRO",[57.09,-4.58],["T_GLNDO-1"],1,1],["Sloy","HYDRO",[56.25,-4.71],["T_SLOY-2","T_SLOY-3"],1,1],["Foyers","PS",[57.25,-4.48],["T_FOYE-1","T_FOYE-2"],1,1],["Blackhillock battery","OTHER",[57.53,-2.95],["T_BLHLB-1","T_BLHLB-2","T_BLHLB-3","T_BLHLB-4"],1,1]];
+// code, short, name, plain words, main line routes drawn on the map (north end first), label position
+const CONS=[["SSEN_S","B2","Within the north of Scotland","Northern Highlands and Moray heading south, still inside SSEN's network."],["SSE_SP2","B4","North Scotland to central Scotland","Highland and north-east power heading for the Central Belt, on the Beauly to Denny line and the east coast lines.",[[[57.47,-4.47],[57.12,-4.66],[56.6,-4.15],[56.02,-3.88]],[[57.53,-2.95],[57.2,-2.35],[56.55,-2.95],[56.07,-3.65]]],[56.95,-1.95]],["SCOTEX","B6","Scotland to England","Everything crossing the border: the western line to Harker, the eastern line to Stella West, and the Western Link under the Irish Sea.",[[[55.5,-3.7],[54.95,-2.95]],[[55.67,-2.35],[54.98,-1.73]],[[55.72,-4.9],[54.6,-5.0],[53.6,-3.7],[53.23,-3.08]]],[55.3,-2.85]],["SSHARN3","B7","Far north of England southwards","Scottish exports plus northern English wind and nuclear, down both sides of the Pennines.",[[[54.95,-2.95],[54.3,-2.65],[53.75,-2.65]],[[54.98,-1.73],[54.55,-1.45],[53.95,-1.05]]],[54.35,-2.25]],["FLOWSTH","","North to south flow","Power crossing the Midlands towards the south, on the lines either side of Birmingham and down the Trent valley. NESO calls this group FLOWSTH.",[[[53.75,-2.65],[53.4,-2.4],[53.03,-2.07],[52.77,-1.65],[52.53,-1.7],[52.25,-1.97],[51.88,-2.26],[51.39,-2.15]],[[53.75,-1.0],[53.3,-.78],[52.23,-.7],[51.93,-.9]]],[52.9,-1.5],1],["GM_SNOW5A","","North Wales export","Snowdonia area, including pumped storage, heading for Cheshire.",[[[53.17,-4.15],[53.23,-3.05],[53.4,-2.4]]],[52.93,-3.9],1,"→←"],["ESTEX","","East Anglia export","Offshore wind and Sizewell heading inland.",[[[52.21,1.55],[52.07,1.07],[51.93,.12]],[[52.6,1.25],[52.07,1.07]]],[52.45,-.55],1,"←→"],["SEIMPPR23","","South East import","Power drawn into London and along the south coast.",[[[51.93,-.9],[51.66,-.4],[51.5,.2]],[[51.39,-2.15],[51.33,-1.06],[50.92,-1.04],[50.98,-.2],[50.9,.42],[50.92,.95]]],[51.13,-.95],1,"→←"]];
+const GP={"Bishops Wood":[52.33,-2.26],"Bushbury":[52.64,-2.1],"Bustleholm":[52.54,-1.96],"Cellarhead":[53.03,-2.07],"East Claydon":[51.93,-.9],"Feckenham":[52.25,-1.97],"Iron Acton":[51.56,-2.47],"Ironbridge":[52.63,-2.52],"Kitwell":[52.44,-2.01],"Lea Marston":[52.54,-1.7],"Nechells East Sec1":[52.5,-1.84],"Penn":[52.56,-2.19],"Rugeley":[52.76,-1.91],"Walham":[51.88,-2.26],"Willenhall":[52.59,-2.03]};
+const REG=[["west-midlands","West Midlands"],["east-midlands","East Midlands"],["south-west","South West"],["south-wales","South Wales"]];
+
+/* ---------- state ---------- */
+const S=Object.assign({},window.SNAP,{view:"gb",reg:"west-midlands",open:null,src:{}});
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+const TV=!!(window.NativeHttp&&window.NativeHttp.get);
+const gw=v=>(Math.abs(v)/1000).toFixed(1)+"\u00a0GW",mw=v=>Math.round(v).toLocaleString("en-GB").replace("-","−")+" MW";
+const hm=t=>new Date(t).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit",timeZone:"Europe/London"});
+const dhm=t=>new Date(t).toLocaleDateString("en-GB",{day:"numeric",month:"short",timeZone:"Europe/London"})+", "+hm(t);
+const last=a=>a[a.length-1];
+function fuel(d,k,t){if(k==="GAS")return(d.CCGT||0)+(d.OCGT||0);if(k==="HYDRO")return d.NPSHYD||0;if(k==="SOLAR"){let v=0;for(const s of S.solar)if(!t||Date.parse(s.t)<=Date.parse(t))v=s.v;return v}return d[k]||0}
+function now(){const h=last(S.hist),d=h.d,out={t:h.t,f:{},gen:0,net:0,all:0};
+ for(const [k]of FUELS){const v=fuel(d,k);out.f[k]=v;out.all+=v;if(v>0)out.gen+=v}
+ for(const c of ICS)out.net+=d[c[0]]||0;out.dem=out.all+out.net;return out}
+
+/* ---------- network: same native bridge as Squawk Watch, max 3 at once ---------- */
+const calls={};let cid=0,busy=0;const q=[];
+window.__nativeResponse=(id,s,b)=>{const c=calls[id];delete calls[id];if(c)c(s,b)};
+function raw(url){return new Promise((ok,no)=>{const end=(s,b)=>s>=200&&s<300?ok(b):no(new Error(s?"HTTP "+s:"no connection"));
+ if(TV){const id=++cid;calls[id]=end;window.NativeHttp.get(url,id);setTimeout(()=>{if(calls[id]){delete calls[id];no(new Error("timed out"))}},12000)}
+ else{const x=new XMLHttpRequest();x.open("GET",url);x.timeout=15000;x.onload=()=>end(x.status,x.responseText);x.onerror=()=>no(new Error("blocked or offline"));x.ontimeout=()=>no(new Error("timed out"));x.send()}})}
+function pump(){while(busy<3&&q.length){const j=q.shift();busy++;raw(j.u).then(j.ok,j.no).then(()=>{busy--;pump()})}}
+const text=u=>new Promise((ok,no)=>{q.push({u,ok,no});pump()}),json=u=>text(u).then(JSON.parse);
+const iso=ms=>new Date(ms).toISOString().slice(0,16)+"Z",EL="https://data.elexon.co.uk/bmrs/api/v1/";
+const SRC={fuel:["Generation and cable flows","Elexon, every 5 minutes",60],freq:["Grid frequency","Elexon, 15-second readings",20],hist:["Last 24 hours","Elexon",900],solar:["Solar estimate","Sheffield Solar, every 30 minutes",300],pn:["Power stations","Elexon, each station's own schedule",300],bo:["Turn-down and turn-up orders","Elexon, as the grid operator issues them",120],mix:["Scottish power mix","NESO Carbon Intensity, modelled every 30 minutes",900],cons:["Routes inside Britain","NESO day-ahead forecast, published on weekdays",1800],gsp:["Substations","National Grid Electricity Distribution, about every 15 minutes",300]};
+const LOAD={
+ async fuel(){const r=(await json(EL+`datasets/FUELINST?format=json&publishDateTimeFrom=${iso(Date.now()-18e5)}&publishDateTimeTo=${iso(Date.now()+6e4)}`)).data;if(!r.length)throw new Error("no readings yet");
+  const by={};for(const x of r)(by[x.startTime]=by[x.startTime]||{})[x.fuelType]=x.generation;merge(Object.keys(by).map(t=>({t,d:by[t]})))},
+ async hist(){for(let i=4;i>0;i--){const a=Date.now()-i*216e5;const r=await json(EL+`generation/outturn/summary?startTime=${iso(a)}&endTime=${iso(a+216e5)}&includeNegativeGeneration=true&format=json`);
+  merge(r.map(x=>({t:x.startTime,d:Object.fromEntries(x.data.map(y=>[y.fuelType,y.generation]))})))}},
+ async freq(){const r=(await json(EL+`system/frequency?format=json&from=${iso(Date.now()-24e5)}&to=${iso(Date.now()+6e4)}`)).data;if(!r.length)throw new Error("no readings yet");S.freq=r.map(x=>({t:x.measurementTime,v:x.frequency})).sort((a,b)=>a.t<b.t?-1:1)},
+ async solar(){const s=ms=>new Date(ms).toISOString().slice(0,19);const r=(await json(`https://api.pvlive.uk/pvlive/api/v4/gsp/0?start=${s(Date.now()-864e5)}&end=${s(Date.now())}`)).data;if(!r.length)throw new Error("no readings yet");S.solar=r.map(x=>({t:x[1],v:x[2]||0})).sort((a,b)=>a.t<b.t?-1:1)},
+ async pn(){const n=Date.now(),t=iso(n),p={},all=ST.flatMap(x=>x[3]);
+  for(let i=0;i<all.length;i+=30){const r=await json(EL+`datasets/PN/stream?from=${t}&to=${t}&`+all.slice(i,i+30).map(b=>"bmUnit="+b).join("&"));
+   for(const x of r){const a=Date.parse(x.timeFrom),b=Date.parse(x.timeTo);if(a<=n&&n<=b)p[x.bmUnit]=x.levelFrom+(x.levelTo-x.levelFrom)*(b>a?(n-a)/(b-a):0)}}
+  if(!Object.keys(p).length)throw new Error("no schedule yet");S.pn=p;S.pnT=new Date(n).toISOString();S.pn2=null},
+ async bo(){const n=Date.now(),o={},all=ST.flatMap(x=>x[3]);
+  for(let i=0;i<all.length;i+=20){const r=await json(EL+`datasets/BOALF/stream?from=${iso(n-108e5)}&to=${iso(n)}&`+all.slice(i,i+20).map(b=>"bmUnit="+b).join("&"));
+   for(const x of r){const a=Date.parse(x.timeFrom),b=Date.parse(x.timeTo);if(a<=n&&n<b&&(!o[x.bmUnit]||x.acceptanceNumber>o[x.bmUnit][0]))o[x.bmUnit]=[x.acceptanceNumber,x.levelFrom+(x.levelTo-x.levelFrom)*(b>a?(n-a)/(b-a):0)]}}
+  S.bo=Object.fromEntries(Object.keys(o).map(k=>[k,o[k][1]]));S.boGB=true},
+ async mix(){const r=(await json("https://api.carbonintensity.org.uk/regional")).data[0].regions.filter(x=>x.regionid<3);if(!r.length)throw new Error("no readings yet");
+  S.reg2=r.map(x=>({id:x.regionid,name:x.shortname,gco2:x.intensity.forecast,mix:x.generationmix.filter(m=>m.perc>0).map(m=>[m.fuel,m.perc]).sort((a,b)=>b[1]-a[1])}))},
+ async cons(){const l=new Date().toLocaleString("sv-SE",{timeZone:"Europe/London"}).replace(" ","T"),T='"Date_ Time GMT_BST"';
+  const r=(await json("https://api.neso.energy/api/3/action/datastore_search_sql?sql="+encodeURIComponent(`SELECT "Constraint Group",${T},"Limit_MW","Flow_MW" from "38a18ec1-9e40-465d-93fb-301e80fd1352" WHERE ${T} <= '${l}' ORDER BY ${T} DESC LIMIT 60`))).result.records;
+  if(!r.length)throw new Error("nothing published");const c={};for(const x of r){const k=x["Constraint Group"];if(!c[k])c[k]={flow:+x.Flow_MW,limit:+x.Limit_MW,t:x["Date_ Time GMT_BST"]}}S.cons=c},
+ async gsp(){const reg=S.reg,pk=(await json("https://connecteddata.nationalgrid.co.uk/api/3/action/package_show?id=live-gsp-data-"+reg)).result.resources.filter(x=>x.format==="CSV");let good=0;
+  const res=await Promise.all(pk.map(async p=>{const name=p.name.replace(/(_[a-z]+)?\.csv$/i,"");try{const rows=csv(await text(p.url));if(rows.length)good++;return{name,rows}}catch(e){return{name,rows:[]}}}));
+  if(!good)throw new Error("files did not load");S.gsp[reg]=res}
+};
+function csv(t){const L=t.replace(/^\uFEFF/,"").trim().split(/\r?\n/).map(l=>l.split(",").map(c=>c.replace(/^"|"$/g,"").trim())),h=L[0].map(x=>x.toLowerCase()),i=n=>h.indexOf(n);
+ if(i("net demand")<0||i("timestamp")<0)return[];return L.slice(1).map(c=>({t:c[i("timestamp")].replace(" ","T"),nd:parseFloat(c[i("net demand")]),gen:+c[i("generation")]||0,solar:+c[i("solar")]||0,wind:+c[i("wind")]||0})).filter(r=>!isNaN(r.nd)).sort((a,b)=>a.t<b.t?-1:1)}
+function merge(rows){const m={};if(S.src.fuel&&S.src.fuel.ok||S.src.hist&&S.src.hist.ok||S.live)for(const h of S.hist)m[h.t]=h;for(const h of rows)m[h.t]=h;S.live=true;
+ const cut=Date.now()-9e7;S.hist=Object.keys(m).filter(t=>Date.parse(t)>cut).sort((a,b)=>Date.parse(a)-Date.parse(b)).map(t=>m[t])}
+/* on claude.ai the page cannot call the data feeds itself, so readings arrive through the artifact's database (feed/latest) */
+function feed(v){for(const k of ["freq","cons","pn","bo","pnT","reg2"])if(v[k])S[k]=v[k];S.pn2=null;S.boGB=!!v.boGB;
+ const add=(a,b)=>{const m={};for(const x of a.concat(b||[]))m[Date.parse(x.t)]=x;return Object.keys(m).map(Number).sort((x,y)=>x-y).filter(t=>t>Date.parse(v.at)-9e7).map(t=>m[t])};
+ S.hist=add(S.hist,v.hist);S.solar=add(S.solar,v.solar);if(v.gsp)Object.assign(S.gsp,v.gsp);S.feed=v.at;draw()}
+if(window.claude&&window.claude.use)window.claude.use("db").then(db=>{if(db)db.doc("feed/latest").onSnapshot(x=>{if(x.exists)feed(JSON.parse(JSON.stringify(x.data())))},()=>{})}).catch(()=>{});
+async function run(k){if(S.feed)return;try{await LOAD[k]();S.src[k]={ok:true,at:Date.now()}}catch(e){S.src[k]={ok:S.src[k]&&S.src[k].at?true:false,at:S.src[k]&&S.src[k].at,err:e.message}}draw();clearTimeout(run["_"+k]);run["_"+k]=setTimeout(()=>run(k),SRC[k][2]*1000)}
+
+/* ---------- map ---------- */
+const kx=1000/(17.8*Math.PI/180),M=p=>Math.log(Math.tan(Math.PI/4+p*Math.PI/360)),XY=([a,o])=>[(o+8.7)*Math.PI/180*kx,(M(59.75)-M(a))*kx];
+const box=(n,w,so,e)=>{const a=XY([n,w]),b=XY([so,e]);return[a[0],a[1],b[0]-a[0],b[1]-a[1]]};
+const BOX={eng:box(55.5,-6.1,49.8,5.2),scot:box(59.05,-7.3,54.75,.5),gb:[0,0,1000,1042],mid:(()=>{const a=XY([53.2,-3.05]),b=XY([51.4,-.5]);return[a[0],a[1],b[0]-a[0],b[1]-a[1]]})()};
+function map(){const v=$("map"),B=BOX[S.view],w=v.clientWidth||360,u=B[2]/w,d=last(S.hist).d,mid=S.view==="mid",scot=S.view==="scot",eng=S.view==="eng";let lbl="";v.setAttribute("viewBox",B.join(" "));
+ const T=(x,y,s,a,z)=>`<text x="${x}" y="${y}" font-size="${(z||(w>700?15:13))*u}" stroke-width="${3.5*u}" text-anchor="${a||"middle"}">${s}</text>`;
+ const stl=(s,p,r)=>{const L=["Beatrice","Cruachan","Dinorwig","Whitelee","Bhlaraidh","Glendoe","Sloy","Arecleoch and Kilgallioch","Moray West","Gordonbush","Strathy North","Kype Muir","Harestanes","Viking (Shetland)"].includes(s[0]),dy={"Moray East":scot?4:14,Pembroke:18,"Crystal Rig":10,"Fallago Rig":17,Foyers:-2,Dunmaglass:-9,Bhlaraidh:-2,Glendoe:9,Stronelairg:10,Torness:0}[s[0]]||4;return T(p[0]+(L?-r-3*u:r+3*u),p[1]+dy*u,s[0].replace(" battery",""),L?"end":"start",13)};
+ const EL2={INTFR:[50.2],INTELEC:[50.62],INTIFA2:[50.25,-1.35,"end"],INTNED:[52.32],INTNEM:[51.05],INTNSL:[55.0,-.75,"start"],INTVKL:[53.6],INTIRL:[54.62,-6,"start"],INTEW:[53.72,-6,"start"],INTGRNL:[51.1,-6,"start"]};
+ const lab=(c,m,l)=>{const nm=c[1]==="North Sea Link"?"Norway":c[1],vl=Math.abs(m)<10?"idle":gw(m)+(m>0?" in":" out");if(eng){const e=EL2[c[0]],q=XY([e[0],e.length>1?e[1]:5.1]);return T(q[0],q[1],nm+" "+vl,e[2]||"end")}return w<760&&l[0]>480&&l[1]>600?T(l[0],l[1],nm+" "+vl,"start"):T(l[0],l[1],nm,"start")+T(l[0],l[1]+16*u,vl,"start")};
+ let h=`<path d="${LAND.other}" fill="#0b5247"/><path d="${LAND.uk}" fill="#1b6a5b" stroke="#4c9585" stroke-width="${u*.7}"/>`;
+ for(const c of CONS){const r=S.cons[c[0]];if(!c[4]||!r)continue;const hot=r.limit<10000&&r.flow>r.limit,col=hot?"#ff8a78":"#ffffff",l=XY(c[5]),sw=(scot?3.5:2.6)*u;let g="",w2="";
+  for(const L of c[4]){const p="M"+L.map(q=>XY(q).map(Math.round)).join("L");w2+=`<path d="${p}" fill="none" stroke="transparent" stroke-width="${20*u}"/>`;g+=`<path d="${p}" fill="none" stroke="${col}" opacity=".35" stroke-width="${sw}"/><path class="flow ${r.flow<0?"in":""}" d="${p}" stroke="${col}" stroke-width="${sw}" stroke-dasharray="26 16"/>`}
+  if(!c[6]||eng||mid)lbl+=T(l[0],l[1],(c[7]||"↓↑")[r.flow<0?1:0]+gw(r.flow),"start");h+=`<g role="button" tabindex="0" data-k="c:${c[0]}" aria-label="${c[2]}">${w2}${g}</g>`}
+ if(!mid&&!scot)for(const c of ICS){const m=d[c[0]]||0,a=XY(c[4]),b=XY(c[5]),l=XY(c[6]),col=Math.abs(m)<10?"#8db5aa":m>0?"#8fd3ff":"#e6f5c8",mx=(a[0]+b[0])/2,my=(a[1]+b[1])/2-Math.hypot(b[0]-a[0],b[1]-a[1])*.1,p=`M${a}Q${mx} ${my} ${b}`,sw=(2+3.5*Math.abs(m)/c[3])*u;
+  h+=`<g role="button" tabindex="0" data-k="i:${c[0]}" aria-label="${c[1]}"><path d="${p}" fill="none" stroke="transparent" stroke-width="${24*u}"/><path d="${p}" fill="none" stroke="${col}" opacity=".35" stroke-width="${sw}"/><path class="flow ${m>0?"in":""}" d="${p}" stroke="${col}" stroke-width="${sw}" stroke-dasharray="26 16" ${Math.abs(m)<10?'style="animation:none"':""}/>${lab(c,m,l)}</g>`}
+ for(const s of ST){const p=XY(s[2]);if(s[5]&&!scot||p[0]<B[0]||p[0]>B[0]+B[2]||p[1]<B[1]||p[1]>B[1]+B[3])continue;const m=out(s),r=(3.5+Math.sqrt(Math.abs(m))/3.6)*u,c=FUELS.find(f=>f[0]===s[1])[2];
+  const ct=cut(s),R0=(3.5+Math.sqrt(Math.abs(plan(s)))/3.6)*u;
+  h+=`<g role="button" tabindex="0" data-k="s:${s[0]}" aria-label="${s[0]}">${ct>1?`<circle cx="${p[0]}" cy="${p[1]}" r="${R0}" fill="#ff8a78" fill-opacity=".35" stroke="#ff8a78" stroke-width="${2*u}"/>`:""}<circle cx="${p[0]}" cy="${p[1]}" r="${Math.max(r,15*u)}" fill="transparent"/><circle cx="${p[0]}" cy="${p[1]}" r="${r}" fill="${m?c:"#00352e"}" stroke="${m?"#00352e":c}" stroke-width="${1.5*u}"/>${w>560&&s[0]!=="Foyers"||scot&&["Viking (Shetland)","Seagreen","Peterhead","Torness","Whitelee","Clyde","Cruachan","Griffin","Dorenell","Neart na Gaoithe","Stronelairg","Strathy North"].includes(s[0])?stl(s,p,Math.max(r,ct>1?R0:0)):""}</g>`}
+ if(mid){const G=S.gsp["west-midlands"]||[];for(const g of G){if(!GP[g.name])continue;const p=XY(GP[g.name]),l=last(g.rows),s=(l?6+Math.sqrt(Math.abs(l.nd))/2.2:6)*u,lb=g.name!=="Bustleholm"&&!["Kitwell","Willenhall","Penn","Nechells East Sec1"].includes(g.name)||g.name!=="Bustleholm"&&w>520;
+  h+=`<g role="button" tabindex="0" data-k="g:${esc(g.name)}" aria-label="${esc(g.name)}"><rect x="${p[0]-15*u}" y="${p[1]-15*u}" width="${30*u}" height="${30*u}" fill="transparent"/><rect x="${p[0]-s/2}" y="${p[1]-s/2}" width="${s}" height="${s}" fill="${l?"#e6f5c8":"#00352e"}" stroke="#e6f5c8" stroke-width="${1.5*u}"/>${lb?T(p[0]+(["Penn","Ironbridge","East Claydon"].includes(g.name)?-1:1)*(s/2+4*u),p[1]+(g.name==="Bushbury"?-3:5)*u,esc(g.name.replace(" Sec1",""))+(l?" "+Math.round(l.nd):""),["Penn","Ironbridge","East Claydon"].includes(g.name)?"end":"start"):""}</g>`}}
+ v.innerHTML=h+`<g style="pointer-events:none">${lbl}</g>`;$("v-gb").setAttribute("aria-pressed",S.view==="gb");$("v-scot").setAttribute("aria-pressed",scot);$("v-eng").setAttribute("aria-pressed",eng);$("v-mid").setAttribute("aria-pressed",mid)}
+/* planned output, then what is left after the grid operator's orders (Elexon BOALF) */
+const lev=b=>b in S.bo?S.bo[b]:(S.pn[b]||0),out=s=>s[3].reduce((a,b)=>a+lev(b),0),plan=s=>s[3].reduce((a,b)=>a+(S.pn[b]||0),0);
+const cut=s=>s[1]==="WIND"?s[3].reduce((a,b)=>a+Math.max(0,(S.pn[b]||0)-lev(b)),0):0;
+
+/* ---------- lists ---------- */
+const MIXC={wind:"#8fd3ff",nuclear:"#ffd166",gas:"#ff9a76",solar:"#fff48f",biomass:"#d9b38c",hydro:"#7fb2ff",imports:"#c9b0ff",coal:"#8a8a8a",other:"#b9c9c3"};
+const stack=m=>{let x=0;return m.map(([k,v])=>{const o=`<i style="left:${x}%;width:${v}%;background:${MIXC[k]||"#b9c9c3"}"></i>`;x+=v;return o}).join("")};
+const row=(k,n,sub,bar,val)=>`<button class="row" data-k="${esc(k)}"><span>${esc(n)}${sub?`<small>${esc(sub)}</small>`:""}</span>${bar}<span class="n">${val}</span></button>`;
+function draw(){const fk=document.activeElement&&document.activeElement.dataset?document.activeElement.dataset.k:null,n=now(),d=last(S.hist).d,f=last(S.freq);
+ const lead=FUELS.reduce((a,b)=>n.f[a[0]]>=n.f[b[0]]?a:b);
+ $("head").textContent=(Math.abs(n.net)<100?"Britain is balancing its own power":n.net<0?`Britain is sending ${gw(n.net)} abroad`:`Britain is importing ${gw(n.net)}`)+`, with ${lead[1].toLowerCase()} making ${Math.round(100*n.f[lead[0]]/n.gen)}% of its power`;
+ const age=Date.now()-Date.parse(n.t),fresh=S.feed&&age<54e5,live=S.src.fuel&&S.src.fuel.ok&&age<18e5;$("state").className="state"+(live||fresh?"":" saved");$("state").innerHTML=`<b>${live?"Live":fresh?"Latest reading":S.feed||S.src.fuel?"Saved reading":"Connecting"}</b>${dhm(n.t)}`;
+ const fig=(k,v,l)=>`<button data-k="${k}"><strong>${v}</strong><span>${l}</span></button>`;
+ $("figs").innerHTML=fig("x:freq",f.v.toFixed(2)+" Hz","Frequency, target 50")+fig("x:dem",gw(n.dem),"Demand")+fig("x:gen",gw(n.gen),"Generated in Britain")+fig("x:net",gw(n.net)+(n.net<0?" out":" in"),"Net through the cables");
+ const mx=Math.max(...FUELS.map(x=>n.f[x[0]]));
+ $("fuels").innerHTML=FUELS.map(([k,l,c])=>{const v=n.f[k];return row("f:"+k,l,"",`<span class="bar"><i style="left:0;width:${100*Math.abs(v)/mx}%;background:${c}${v<0?";opacity:.45":""}"></i></span>`,v===0?"0":mw(v))}).join("");
+ $("ics").innerHTML=ICS.map(c=>{const v=d[c[0]]||0,p=Math.min(50,50*Math.abs(v)/c[3]);return row("i:"+c[0],c[1],c[2],`<span class="bar mid"><i style="${v<0?"right:50%":"left:50%"};width:${p}%;background:${v<0?"#e6f5c8":"#8fd3ff"}"></i></span>`,Math.abs(v)<10?"idle":`${mw(Math.abs(v))}<small>${v<0?"out":"in"}, ${Math.min(100,Math.round(100*Math.abs(v)/c[3]))}% full</small>`)}).join("");
+ const ct=Object.values(S.cons)[0].t,old=Date.now()-Date.parse(ct)>54e5;
+ $("consnote").textContent=`NESO forecast for ${dhm(ct+(ct.endsWith("Z")?"":"Z")).replace(/, .*/,"")}, ${ct.slice(11,16)}${old?" (the latest published)":""}. The white tick is the limit; coral means the forecast is over it.`;
+ $("cons").innerHTML=CONS.filter(c=>S.cons[c[0]]).map(c=>{const r=S.cons[c[0]],no=r.limit>=10000,hot=!no&&r.flow>r.limit,sc=11000;return row("c:"+c[0],c[2],c[1],`<span class="bar"><i style="left:0;width:${Math.min(100,100*Math.abs(r.flow)/sc)}%;background:${hot?"#ff8a78":"#8fd3ff"}"></i>${no?"":`<em style="left:${100*r.limit/sc}%"></em>`}</span>`,gw(r.flow)+`<small>${no?"no limit set":"limit "+gw(r.limit)}</small>`)}).join("");
+ const sc=ST.filter(x=>x[4]).sort((a,b)=>plan(b)-plan(a)),sm=Math.max(1,...sc.map(plan)),off=sc.reduce((a,x)=>a+cut(x),0),tot=sc.reduce((a,x)=>a+Math.max(0,out(x)),0);
+ $("scotcut").innerHTML=off>1?`<strong>${gw(off)}</strong> of Scottish wind was being turned down at ${hm(S.pn2||S.pnT)}`:"No listed Scottish wind farm is being turned down";
+ $("scotnote").textContent=`${sc.length} sites, making about ${gw(tot)} between them after the grid operator's orders. Coral is wind power held back because the lines cannot take it. Smaller sites are not listed. On the map, Shetland's Viking wind farm is drawn closer in than it really is.`;
+ $("scotmix").innerHTML=S.reg2.map(r=>row("m:"+r.id,r.name,"power in use",`<span class="bar">${stack(r.mix)}</span>`,`${Math.round(r.mix[0][1])}%<small>${esc(r.mix[0][0])}</small>`)).join("");
+ $("scot").innerHTML=sc.map(x=>{const v=out(x),f=FUELS.find(y=>y[0]===x[1]);return row("s:"+x[0],x[0],f[1],`<span class="bar"><i style="left:0;width:${100*Math.abs(v)/sm}%;background:${f[2]}${v<0?";opacity:.45":""}"></i>${cut(x)>1?`<i style="left:${100*Math.max(0,v)/sm}%;width:${100*cut(x)/sm}%;background:#ff8a78"></i>`:""}</span>`,(Math.round(v)===0?"0 MW":mw(v))+(cut(x)>1?`<small>${mw(cut(x))} cut</small>`:""))}).join("");
+ $("regions").innerHTML=REG.map(r=>`<button class="pill" data-k="r:${r[0]}" aria-pressed="${S.reg===r[0]}">${r[1]}</button>`).join("");
+ const G=S.gsp[S.reg]||[],gm=Math.max(1,...G.map(g=>g.rows.length?Math.abs(last(g.rows).nd):0)),bad=S.src.gsp&&S.src.gsp.err;
+ $("gsps").innerHTML=(G.length?[...G].sort((a,b)=>(b.rows.length?last(b.rows).nd:-1e9)-(a.rows.length?last(a.rows).nd:-1e9)).map(g=>{const l=last(g.rows);return row("g:"+g.name,g.name,"",`<span class="bar"><i style="left:0;width:${l?100*Math.abs(l.nd)/gm:0}%;background:#e6f5c8"></i></span>`,l?mw(l.nd)+`<small>at ${esc(l.t.slice(11,16))}</small>`:`<small>no reading</small>`)}).join(""):`<p class="mute">${bad?"This region did not load: "+esc(bad)+".":"Loading substations…"}</p>`);
+ $("srcs").innerHTML=Object.keys(SRC).map(k=>{const s=S.src[k];return`<li>${SRC[k][0]} (${SRC[k][1]}): ${S.feed&&!(s&&s.ok)?(k==="gsp"?"saved reading, times shown on each site":k==="cons"?"latest published forecast":"reading sent to this page at "+hm(S.feed)):!s?"connecting":s.ok?"live, checked "+hm(s.at)+(s.err?", last try "+esc(s.err):""):"showing saved reading, "+esc(s.err)}</li>`}).join("");
+ map();if(S.open)sheet(false);
+ if(fk){const e=[...document.querySelectorAll("[data-k]")].find(x=>x.dataset.k===fk);if(e&&e!==document.activeElement)e.focus({preventScroll:true})}}
+
+/* ---------- detail ---------- */
+function chart(p,unit,dp,ref){if(p.length<3)return"";const W=390,H=170,x0=Date.parse(p[0].t),x1=Date.parse(last(p).t),vs=p.map(a=>a.v).concat(ref==null?[]:[ref]);let lo=Math.min(...vs),hi=Math.max(...vs);if(unit!=="Hz"){lo=Math.min(0,lo);hi=Math.max(0,hi)}const pad=(hi-lo||1)*.08;hi+=pad;if(lo<0||unit==="Hz")lo-=pad;
+ const X=t=>4+(Date.parse(t)-x0)/(x1-x0)*(W-8),Y=v=>10+(hi-v)/(hi-lo)*(H-38),L=p.map((a,i)=>(i?"L":"M")+X(a.t).toFixed(1)+" "+Y(a.v).toFixed(1)).join(""),z=ref==null?0:ref,tm=t=>/Z$/.test(t)?hm(t):t.slice(11,16);
+ const top=Math.max(...p.map(a=>a.v)),bot=Math.min(...p.map(a=>a.v));
+ return`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Recent readings"><path d="M4 ${Y(z)}H${W-4}" stroke="#9db8b0" stroke-dasharray="3 4"/><path d="${L}" fill="none" stroke="#00463c" stroke-width="2.5" stroke-linejoin="round"/><circle cx="${X(last(p).t)}" cy="${Y(last(p).v)}" r="5" fill="#ff6f59"/><text x="4" y="${H-6}">${tm(p[0].t)}</text><text x="${W-4}" y="${H-6}" text-anchor="end">${tm(last(p).t)}</text></svg><p class="small mute" style="margin-top:2px">High ${top.toFixed(dp).replace("-","−")} ${unit}, low ${bot.toFixed(dp).replace("-","−")} ${unit}</p>`}
+function sheet(focus){const [k,...rest]=S.open.split(":"),id=rest.join(":"),d=last(S.hist).d,n=now();let t="",sub="",big="",facts=[],ch="",note="";
+ const ser=f=>S.hist.map(h=>({t:h.t,v:f(h)}));
+ if(k==="f"){const f=FUELS.find(x=>x[0]===id);t=f[1];big=mw(n.f[id]);sub=n.f[id]>0?`${(100*n.f[id]/n.gen).toFixed(1)}% of power generated in Britain`:n.f[id]<0?"Charging":"Not running";ch=id==="SOLAR"?chart(S.solar,"MW",0):chart(ser(h=>fuel(h.d,id)),"MW",0);note=ABOUT[id];facts=ST.filter(s=>s[1]===id).map(s=>[s[0],mw(out(s))])}
+ if(k==="i"){const c=ICS.find(x=>x[0]===id),v=d[id]||0;t=c[1];big=mw(Math.abs(v));sub=Math.abs(v)<10?"Idle":v>0?`Arriving from ${c[2]}`:`Leaving for ${c[2]}`;facts=[["Capacity",mw(c[3])],["In use",Math.min(100,Math.round(100*Math.abs(v)/c[3]))+"%"]];ch=chart(ser(h=>h.d[id]||0),"MW",0);note="Above the dashed line is power arriving, below is power leaving."}
+ if(k==="s"){const s=ST.find(x=>x[0]===id),v=out(s);t=s[0];big=mw(v);sub=FUELS.find(f=>f[0]===s[1])[1]+(v<0?", pumping":v?"":", not scheduled to run");const c=cut(s),ch0=Math.abs(out(s)-plan(s))>1;if(c>1)sub="Wind, being turned down";facts=[["Planned output",mw(plan(s))],...(c>1?[["Turned down by",mw(c)]]:ch0?[["Changed by the grid operator",mw(out(s)-plan(s))]]:[])].concat(s[3].map(b=>["Unit "+b.replace("T_",""),b in S.pn?mw(lev(b)):"no data"]));note=(c>1?"The grid operator has told this wind farm to produce less, usually because the lines south are full. The owner is normally paid for the lost output. ":"")+`An estimate for ${hm(S.pn2&&s[4]?S.pn2:S.pnT)}: the station's own plan`+(s[4]||S.boGB?", adjusted for the grid operator's orders. It is not a meter reading.":". This saved reading does not include the grid operator's orders for this site.")}
+ if(k==="c"){const c=CONS.find(x=>x[0]===id),r=S.cons[id],no=r.limit>=10000;t=c[2];big=mw(r.flow);sub=c[3];facts=[["Limit",no?"None set":mw(r.limit)],...(no?[]:[["Forecast against limit",Math.round(100*r.flow/r.limit)+"%"]]),["Forecast for",r.t.slice(8,10)+"/"+r.t.slice(5,7)+" "+r.t.slice(11,16)],["NESO code",id+(c[1]?" / "+c[1]:"")]];note="A day-ahead forecast made before the grid operator steps in. When it is over the limit, generators behind the pinch point are paid to turn down. Live readings for single cables are not published."}
+ if(k==="g"){const g=(S.gsp[S.reg]||[]).concat(S.gsp["west-midlands"]||[]).find(x=>x.name===id),l=g&&last(g.rows);t=id;if(l){big=l.nd.toFixed(1).replace("-","−")+" MW";sub="Load at "+l.t.slice(11,16);facts=[["From the national grid",(l.nd-l.gen).toFixed(1)+" MW"],["Generated locally",l.gen.toFixed(1)+" MW"],["Solar",l.solar.toFixed(1)+" MW"],["Wind",l.wind.toFixed(1)+" MW"]];ch=chart(g.rows.map(r=>({t:r.t,v:r.nd})),"MW",1)}else{big="No reading";sub="Appears once the live feed connects"}note="Grid supply point, where the national grid hands over to the local network. The feed gives load, not the site's rating, so spare capacity can't be shown."}
+ if(k==="m"){const r=S.reg2.find(x=>String(x.id)===id);t=r.name;big=Math.round(r.mix[0][1])+"% "+r.mix[0][0];sub="Estimated mix of the electricity being used here";facts=r.mix.map(m=>[m[0][0].toUpperCase()+m[0].slice(1),m[1]+"%"]).concat([["Carbon, per unit used",r.gco2+" g CO2"]]);note="A model from NESO, not a meter reading. It follows where power is likely to flow, so it can round small sources down to nothing."}
+ if(k==="x"){if(id==="freq"){const f=last(S.freq);t="Grid frequency";big=f.v.toFixed(3)+" Hz";sub="At "+hm(f.t);ch=chart(S.freq,"Hz",2,50);facts=[["Target","50 Hz"],["Normal working range","49.8 to 50.2 Hz"],["Legal limits","49.5 to 50.5 Hz"]];note="Below 50 means demand is running ahead of supply, above means there is spare. Britain's frequency is separate from the continent's: the undersea cables are DC, so the two never sync."}
+  if(id==="dem"){t="Demand";big=mw(n.dem);sub="Generation, plus or minus the cables";ch=chart(ser(h=>FUELS.reduce((a,f)=>a+fuel(h.d,f[0],h.t),0)+ICS.reduce((a,c)=>a+(h.d[c[0]]||0),0)),"MW",0);note="Includes the solar estimate. Small local generators are not metered nationally, so true use is a little higher."}
+  if(id==="gen"){t="Generated in Britain";big=mw(n.gen);sub="All sources, including solar";const cl=["WIND","NUCLEAR","SOLAR","HYDRO"].reduce((a,x)=>a+Math.max(0,n.f[x]),0);facts=[["Wind, solar, hydro and nuclear",Math.round(100*cl/n.gen)+"%"],["Gas",Math.round(100*n.f.GAS/n.gen)+"%"],["Coal",Math.round(100*n.f.COAL/n.gen)+"%"]];ch=chart(ser(h=>FUELS.reduce((a,f)=>a+Math.max(0,fuel(h.d,f[0],h.t)),0)),"MW",0)}
+  if(id==="net"){t="Net through the cables";big=mw(Math.abs(n.net));sub=n.net<0?"Leaving Britain overall":"Arriving overall";ch=chart(ser(h=>ICS.reduce((a,c)=>a+(h.d[c[0]]||0),0)),"MW",0);const by={};ICS.forEach(c=>by[c[2]]=(by[c[2]]||0)+(d[c[0]]||0));facts=Object.keys(by).map(x=>[x,mw(Math.abs(by[x]))+(by[x]<0?" out":" in")])}}
+ $("sheet").hidden=false;$("sheet").innerHTML=`<button class="close" data-k="close">Close</button><h2>${esc(t)}</h2><div class="big">${big}</div><div class="mute">${esc(sub)}</div>${ch}${facts.length?`<dl>${facts.map(f=>`<dt>${esc(f[0])}</dt><dd>${esc(f[1])}</dd>`).join("")}</dl>`:""}<p class="small mute">${esc(note)}</p>`;
+ if(focus){$("sheet").scrollTop=0;$("sheet").querySelector(".close").focus({preventScroll:true})}}
+let from=null;
+function shut(){if(!S.open)return false;S.open=null;$("sheet").hidden=true;const e=[...document.querySelectorAll("[data-k]")].find(x=>x.dataset.k===from);if(e)e.focus({preventScroll:true});return true}
+window.handleBack=shut;
+function act(k){if(k==="close")return shut();if(k.startsWith("v:")){S.view=k.slice(2);return map()}if(k.startsWith("r:")){S.reg=k.slice(2);delete S.src.gsp;draw();return run("gsp")}from=k;S.open=k;sheet(true)}
+document.addEventListener("click",e=>{const b=e.target.closest("[data-k]");if(b)act(b.dataset.k)});
+/* remote control and keyboard: arrows jump to the nearest item in that direction */
+document.addEventListener("keydown",e=>{const a=document.activeElement,k=a&&a.dataset&&a.dataset.k;if(e.key==="Escape")return shut();if((e.key==="Enter"||e.key===" ")&&k&&a.tagName==="g"){e.preventDefault();return act(k)}
+ const D={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[e.key];if(!D||!(TV||k))return;e.preventDefault();
+ if(S.open){$("sheet").scrollBy(0,D[1]*120);return}
+ const L=[...document.querySelectorAll(".wrap [data-k]")],c=b=>{const r=b.getBoundingClientRect();return[r.left+r.width/2,r.top+r.height/2]};if(!k){L[0].focus();return}
+ const p=c(a);let best=null,bs=1e9;for(const b of L){if(b===a)continue;const o=c(b),dx=o[0]-p[0],dy=o[1]-p[1],al=dx*D[0]+dy*D[1],of=Math.abs(dx*D[1])+Math.abs(dy*D[0]);if(al<4)continue;const s=al+of*2.2;if(s<bs){bs=s;best=b}}
+ if(best){best.focus({preventScroll:true});best.scrollIntoView({block:"center"})}else window.scrollBy(0,D[1]*200)});
+let rw=0;addEventListener("resize",()=>{if(innerWidth!==rw){rw=innerWidth;map()}});rw=innerWidth;
+draw();Object.keys(LOAD).forEach(run);
+}
+</script>
+</body>
+</html>

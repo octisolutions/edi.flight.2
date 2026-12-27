@@ -35,11 +35,17 @@ android {
             applicationId 'uk.edi.santatracker'
             manifestPlaceholders = [appLabel: 'Santa Tracker']
         }
+        grid {
+            dimension 'app'
+            applicationId 'uk.edi.voltwatch'
+            manifestPlaceholders = [appLabel: 'Volt Watch']
+        }
     }
     sourceSets {
         flightboard.assets.srcDirs = ['../../web']
         squawk.assets.srcDirs = ['../../squawk-web']
         santa.assets.srcDirs = ['../../santa-web']
+        grid.assets.srcDirs = ['../../grid-web']
     }
 
     // Fixed key for personal sideloading, so new builds install over old ones.

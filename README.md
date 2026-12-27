@@ -3,6 +3,10 @@
 This project builds **two Fire TV apps**:
 - **EDI FlightBoard**: live local traffic board (`web/`), download `releases/latest/download/EDI-FlightBoard.apk`
 - **Squawk Watch**: worldwide 7700 / 7600 / 7500 emergency tracker (`squawk-web/`), download `releases/latest/download/SquawkWatch.apk`
+- **Volt Watch**: live British electricity grid (`grid-web/`), download `releases/latest/download/VoltWatch.apk`
+
+## Volt Watch
+Map and lists of cable flows to Europe and Ireland, generation by fuel, frequency, NESO boundary forecasts, station schedules and NGED substation loads. Remote: arrows move, OK opens detail, Back closes. No API keys. Data: Elexon, NESO, Sheffield Solar, National Grid Electricity Distribution.
 
 ## Squawk Watch
 Polls the whole world for emergency squawks (one request every 2.5 s, cycling 7700 → 7600 → 7500). While nothing new is happening a globe spins with a radar sweep; a new squawk triggers an alert sound, a banner, and the globe flies in and zooms to the aircraft. Every event is logged in the history list on the left (kept between restarts). Press OK on any entry for the info panel:

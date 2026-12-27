@@ -33,6 +33,7 @@ jobs:
           cp android/app/build/outputs/apk/flightboard/release/app-flightboard-release.apk EDI-FlightBoard.apk
           cp android/app/build/outputs/apk/squawk/release/app-squawk-release.apk SquawkWatch.apk
           cp android/app/build/outputs/apk/santa/release/app-santa-release.apk SantaTracker.apk
+          cp android/app/build/outputs/apk/grid/release/app-grid-release.apk VoltWatch.apk
 
       - uses: actions/upload-artifact@v4
         with:
@@ -41,6 +42,7 @@ jobs:
             EDI-FlightBoard.apk
             SquawkWatch.apk
             SantaTracker.apk
+            VoltWatch.apk
 
       # Publishes to a fixed download URL you can type into the Downloader app:
       # https://github.com/<you>/<repo>/releases/latest/download/EDI-FlightBoard.apk
@@ -55,4 +57,5 @@ jobs:
             EDI-FlightBoard.apk
             SquawkWatch.apk
             SantaTracker.apk
+            VoltWatch.apk
           make_latest: true
