@@ -1,0 +1,32 @@
+name: Volt Watch feeds (solar, substations)
+
+# Runs for ~5 h, publishing every 10 min to the `grid-data` branch. The schedule queues
+# the next run, which starts when this one ends (same pattern as the squawk log).
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [tools/volt_relay.py, .github/workflows/volt-relay.yml]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: volt-relay
+  cancel-in-progress: false
+
+jobs:
+  relay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools
+          persist-credentials: false
+      - run: python3 tools/volt_relay.py 18600
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PYTHONUNBUFFERED: "1"

@@ -113,13 +113,15 @@ function pump(){while(busy<3&&q.length){const j=q.shift();busy++;raw(j.u).then(j
 const text=u=>new Promise((ok,no)=>{q.push({u,ok,no});pump()}),json=u=>text(u).then(JSON.parse);
 const iso=ms=>new Date(ms).toISOString().slice(0,16)+"Z",EL="https://data.elexon.co.uk/bmrs/api/v1/";
 const SRC={fuel:["Generation and cable flows","Elexon, every 5 minutes",60],freq:["Grid frequency","Elexon, 15-second readings",20],hist:["Last 24 hours","Elexon",900],solar:["Solar estimate","Sheffield Solar, every 30 minutes",300],pn:["Power stations","Elexon, each station's own schedule",300],bo:["Turn-down and turn-up orders","Elexon, as the grid operator issues them",120],mix:["Scottish power mix","NESO Carbon Intensity, modelled every 30 minutes",900],cons:["Routes inside Britain","NESO day-ahead forecast, published on weekdays",1800],gsp:["Substations","National Grid Electricity Distribution, about every 15 minutes",300]};
+/* browsers may not read these two feeds directly, so a GitHub job copies them (tools/volt_relay.py); the TV app reads them itself */
+const RELAY="https://raw.githubusercontent.com/octisolutions/edi.flight.2/grid-data/";
 const LOAD={
  async fuel(){const r=(await json(EL+`datasets/FUELINST?format=json&publishDateTimeFrom=${iso(Date.now()-18e5)}&publishDateTimeTo=${iso(Date.now()+6e4)}`)).data;if(!r.length)throw new Error("no readings yet");
   const by={};for(const x of r)(by[x.startTime]=by[x.startTime]||{})[x.fuelType]=x.generation;merge(Object.keys(by).map(t=>({t,d:by[t]})))},
  async hist(){for(let i=4;i>0;i--){const a=Date.now()-i*216e5;const r=await json(EL+`generation/outturn/summary?startTime=${iso(a)}&endTime=${iso(a+216e5)}&includeNegativeGeneration=true&format=json`);
   merge(r.map(x=>({t:x.startTime,d:Object.fromEntries(x.data.map(y=>[y.fuelType,y.generation]))})))}},
  async freq(){const r=(await json(EL+`system/frequency?format=json&from=${iso(Date.now()-24e5)}&to=${iso(Date.now()+6e4)}`)).data;if(!r.length)throw new Error("no readings yet");S.freq=r.map(x=>({t:x.measurementTime,v:x.frequency})).sort((a,b)=>a.t<b.t?-1:1)},
- async solar(){const s=ms=>new Date(ms).toISOString().slice(0,19);const r=(await json(`https://api.pvlive.uk/pvlive/api/v4/gsp/0?start=${s(Date.now()-864e5)}&end=${s(Date.now())}`)).data;if(!r.length)throw new Error("no readings yet");S.solar=r.map(x=>({t:x[1],v:x[2]||0})).sort((a,b)=>a.t<b.t?-1:1)},
+ async solar(){const s=ms=>new Date(ms).toISOString().slice(0,19);const r=TV?(await json(`https://api.pvlive.uk/pvlive/api/v4/gsp/0?start=${s(Date.now()-864e5)}&end=${s(Date.now())}`)).data:await json(RELAY+"solar.json");if(!r.length)throw new Error("no readings yet");S.solar=r.map(x=>({t:x[1],v:x[2]||0})).sort((a,b)=>a.t<b.t?-1:1)},
  async pn(){const n=Date.now(),t=iso(n),p={},all=ST.flatMap(x=>x[3]);
   for(let i=0;i<all.length;i+=30){const r=await json(EL+`datasets/PN/stream?from=${t}&to=${t}&`+all.slice(i,i+30).map(b=>"bmUnit="+b).join("&"));
    for(const x of r){const a=Date.parse(x.timeFrom),b=Date.parse(x.timeTo);if(a<=n&&n<=b)p[x.bmUnit]=x.levelFrom+(x.levelTo-x.levelFrom)*(b>a?(n-a)/(b-a):0)}}
@@ -133,7 +135,8 @@ const LOAD={
  async cons(){const l=new Date().toLocaleString("sv-SE",{timeZone:"Europe/London"}).replace(" ","T"),T='"Date_ Time GMT_BST"';
   const r=(await json("https://api.neso.energy/api/3/action/datastore_search_sql?sql="+encodeURIComponent(`SELECT "Constraint Group",${T},"Limit_MW","Flow_MW" from "38a18ec1-9e40-465d-93fb-301e80fd1352" WHERE ${T} <= '${l}' ORDER BY ${T} DESC LIMIT 60`))).result.records;
   if(!r.length)throw new Error("nothing published");const c={};for(const x of r){const k=x["Constraint Group"];if(!c[k])c[k]={flow:+x.Flow_MW,limit:+x.Limit_MW,t:x["Date_ Time GMT_BST"]}}S.cons=c},
- async gsp(){const reg=S.reg,pk=(await json("https://connecteddata.nationalgrid.co.uk/api/3/action/package_show?id=live-gsp-data-"+reg)).result.resources.filter(x=>x.format==="CSV");let good=0;
+ async gsp(){const reg=S.reg;if(!TV){S.gsp[reg]=await json(RELAY+"gsp-"+reg+".json");return}
+  const pk=(await json("https://connecteddata.nationalgrid.co.uk/api/3/action/package_show?id=live-gsp-data-"+reg)).result.resources.filter(x=>x.format==="CSV");let good=0;
   const res=await Promise.all(pk.map(async p=>{const name=p.name.replace(/(_[a-z]+)?\.csv$/i,"");try{const rows=csv(await text(p.url));if(rows.length)good++;return{name,rows}}catch(e){return{name,rows:[]}}}));
   if(!good)throw new Error("files did not load");S.gsp[reg]=res}
 };

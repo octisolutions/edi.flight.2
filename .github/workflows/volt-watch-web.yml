@@ -5,7 +5,7 @@ name: Volt Watch web page
 on:
   push:
     branches: [main]
-    paths: [grid-web/**, .github/workflows/volt-watch-web.yml]
+    paths: [grid-web/**, tools/volt_check.py, .github/workflows/volt-watch-web.yml]
   workflow_dispatch:
 
 permissions:
@@ -18,25 +18,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  feeds:
+  check:
     runs-on: ubuntu-latest
     steps:
-      # A browser can only read a feed that sends access-control-allow-origin
-      - name: Check which feeds answer and allow browsers
-        run: |
-          O="https://${{ github.repository_owner }}.github.io"
-          D=$(date -u +%Y-%m-%dT%H:%MZ); A=$(date -u -d '-20 min' +%Y-%m-%dT%H:%MZ); E=https://data.elexon.co.uk/bmrs/api/v1
-          N=https://connecteddata.nationalgrid.co.uk
-          for r in west-midlands east-midlands south-west south-wales; do P="$P $N/api/3/action/package_show?id=live-gsp-data-$r"; done
-          CSV=$(curl -s "$N/api/3/action/package_show?id=live-gsp-data-west-midlands" | jq -r '.result.resources[0].url')
-          for u in "$E/datasets/FUELINST?format=json&publishDateTimeFrom=$A&publishDateTimeTo=$D" "$E/system/frequency?format=json&from=$A&to=$D" \
-            "$E/generation/outturn/summary?startTime=$(date -u -d '-6 hours' +%Y-%m-%dT%H:%MZ)&endTime=$D&includeNegativeGeneration=true&format=json" \
-            "$E/datasets/PN/stream?from=$D&to=$D&bmUnit=T_TORN-1" "$E/datasets/BOALF/stream?from=$A&to=$D&bmUnit=T_SGRWO-1" \
-            "https://api.pvlive.uk/pvlive/api/v4/gsp/0" "https://api.carbonintensity.org.uk/regional" \
-            "https://api.neso.energy/api/3/action/datastore_search?resource_id=38a18ec1-9e40-465d-93fb-301e80fd1352&limit=1" $P "$CSV"; do
-            curl -sL -m 25 -D h -o b -H "Origin: $O" "$u" -w '%{http_code} %{size_download}b ' || true
-            echo "cors=[$(grep -i '^access-control-allow-origin' h | tail -1 | tr -d '\r' | cut -d' ' -f2)] ${u:0:95} :: $(head -c 90 b | tr '\n' ' ')"
-          done
+      - uses: actions/checkout@v4
+      - run: pip install -q playwright && playwright install --with-deps chromium >/dev/null
+      - name: Open the page with live data
+        run: python3 tools/volt_check.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: volt-watch-screenshot
+          path: volt.png
   deploy:
     runs-on: ubuntu-latest
     environment:
